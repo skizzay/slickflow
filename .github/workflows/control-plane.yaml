@@ -58,6 +58,7 @@ jobs:
     environment: control-plane-publication
     permissions:
       contents: read
+      id-token: write
     strategy:
       fail-fast: false
       matrix:
@@ -88,7 +89,12 @@ jobs:
           ./scripts/verify-packaging.sh
           ./scripts/verify-hosting.sh
           ./scripts/verify-hosting.sh --webhooks
-      # #148: the approved OpenBao delivery step must supply this file after verification.
+      - name: Obtain publisher credentials from OpenBao
+        env:
+          SLICKFLOW_OPENBAO_CONFIG: ${{ secrets.SLICKFLOW_OPENBAO_CONFIG }}
+          SLICKFLOW_REGISTRY_BINDING_SHA256: ${{ vars.SLICKFLOW_REGISTRY_BINDING_SHA256 }}
+          SLICKFLOW_REGISTRY_AUTH_FILE: ${{ runner.temp }}/slickflow-forgejo-publication.json
+        run: python3 scripts/get_openbao_publication_credentials.py
       - name: Publish verified pair and record digests
         env:
           SLICKFLOW_PUBLISH_ARCH: ${{ matrix.arch }}
