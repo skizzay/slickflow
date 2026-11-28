@@ -31,7 +31,8 @@ PUBLISH_SCRIPT = "scripts/publish-control-plane.sh"
 POLICY = ".github/main-branch-protection.json"
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_FILES = (
-    WORKFLOW, PUBLISH_SCRIPT, "scripts/publish_control_plane.py", "scripts/control_plane_registry.py", POLICY,
+    WORKFLOW, PUBLISH_SCRIPT, "scripts/publish_control_plane.py", "scripts/control_plane_registry.py",
+    "scripts/get_openbao_publication_credentials.py", POLICY,
 )
 RUNNERS = {"amd64": "ubuntu-24.04", "arm64": "ubuntu-24.04-arm"}
 IMAGE_MANIFESTS = {

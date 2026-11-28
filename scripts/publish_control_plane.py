@@ -67,6 +67,11 @@ def read_credentials(path_value, approved_pin):
         raise
     except (OSError, ValueError, RuntimeError):
         raise RegistryError(message) from None
+    return validate_credentials(credentials, approved_pin)
+
+
+def validate_credentials(credentials, approved_pin):
+    message = "A valid Forgejo publication credential handoff is required."
     if not isinstance(credentials, dict) or credentials.keys() != {"registry", "username", "token", BINDING_FIELD}:
         raise RegistryError(message)
     username = credentials["username"]
@@ -84,6 +89,14 @@ def read_credentials(path_value, approved_pin):
     return registry, username, token
 
 
+def publication_run():
+    run = os.environ.get("GITHUB_RUN_ID", "")
+    attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "")
+    if not all(re.fullmatch(r"[1-9][0-9]{0,19}", number) for number in (run, attempt)):
+        raise RegistryError("A valid Actions run ID and attempt are required.")
+    return run, attempt
+
+
 def publish():
     env = os.environ
     revision = env["GITHUB_SHA"]
@@ -93,10 +106,7 @@ def publish():
     summary_path = env.get("GITHUB_STEP_SUMMARY")
     if not summary_path:
         raise RegistryError("A pipeline summary path is required.")
-    run = env.get("GITHUB_RUN_ID", "")
-    attempt = env.get("GITHUB_RUN_ATTEMPT", "")
-    if not all(re.fullmatch(r"[1-9][0-9]{0,19}", number) for number in (run, attempt)):
-        raise RegistryError("A valid Actions run ID and attempt are required.")
+    run, attempt = publication_run()
 
     manifest = Path(f"provenance-{arch}.json")
     manifest.unlink(missing_ok=True)

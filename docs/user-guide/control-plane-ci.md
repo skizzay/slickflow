@@ -33,8 +33,8 @@ A permissionless job makes case-sensitive comparisons of the event context befor
 the publication job can start. The publication script independently verifies
 that context and the checked-out SHA before registry login and before any push.
 Each native publication job targets the `control-plane-publication`
-environment and rebuilds and smoke-tests its actual pair before accessing the
-registry handoff. The workflow uses GitHub read permissions. PR validation has
+environment and rebuilds and smoke-tests its actual pair before the OpenBao
+exchange. Only publication jobs have `id-token: write`. PR validation has
 no publication environment, Forgejo credential or private access path.
 Reviewed integration and main protection remain separate requirements for
 production release eligibility. See the [release contract](../requirements/branching-and-versioning.md#goal-1-release-contract-133).
@@ -69,26 +69,57 @@ automatic image purge or rollback.
 ## Registry access and reruns
 
 The administrator owns the approved network path, TLS, scoped Forgejo publisher
-and read-only consumer identities, OpenBao custody and credential rotation.
-Confirm private namespace visibility, capacity and retention before enabling
-publication. Restrict the publication environment to reviewed main and require
-owner approval without bypass. The OpenBao delivery and protected environment
-configuration are pending operational verification. Without an approved handoff,
-the publication step fails closed.
+and read-only consumer identities, OpenBao custody and automated credential
+rotation. Confirm private namespace visibility, capacity and retention before
+enabling publication. Restrict the `control-plane-publication` environment to
+reviewed main and require owner approval without bypass. The approved route,
+role enrollment and automated rotation still require live verification. The
+GitHub publication environment is configured with owner review, exact-main branch
+admission, administrator bypass disabled and the approved binding pin; recheck
+that policy before activation.
 
-The private binding is the exact lowercase DNS host and namespace, separated by
-one slash. `registry_binding_sha256` is the SHA-256 of its UTF-8 bytes without
-a trailing newline, with the `sha256:` prefix. The administrator records the
-approved digest as `SLICKFLOW_REGISTRY_BINDING_SHA256` in protected publication
-configuration. After the native build and smoke checks, the approved delivery
-adapter must create a regular file with mode 0600 owned by the publication
-process user at the absolute `SLICKFLOW_REGISTRY_AUTH_FILE` path. The JSON
-contains `registry`, `registry_binding_sha256`, `username` and `token`.
-Publication checks both hashes against the protected configuration before
-contacting Forgejo. Docker reads the token through standard input and uses a
-temporary client configuration. The publisher removes that temporary configuration
-on success or failure, and the workflow removes the handoff in its always-run
-cleanup step.
+The administrator provisions two inputs only in that protected publication
+environment:
+
+| Input | Contents |
+|---|---|
+| Masked `SLICKFLOW_OPENBAO_CONFIG` | Noncredential connection metadata as compact JSON. Exact keys are `origin` (HTTPS DNS authority on standard port), `jwt_mount`, `role`, `kv_mount`, `publisher_path` within the KV v2 mount, `audience` and `policy`. |
+| `SLICKFLOW_REGISTRY_BINDING_SHA256` | Independently approved `sha256:` digest of the exact lowercase registry DNS host, one slash and namespace, encoded as UTF-8 without a trailing newline. |
+
+Keep the origin and route details private. The masked metadata supplies the
+location and identity configuration for first contact. Publisher and reader
+credentials belong in OpenBao, with no PAT or static OpenBao token supplied to
+GitHub. The [publication adapter](../../scripts/get_openbao_publication_credentials.py)
+rejects unexpected metadata fields and obtains the Actions JWT in memory. It
+checks the exact repository and owner IDs, protected main ref, reviewed workflow
+and SHA, event, and current run and attempt. The administrator binds the OpenBao
+JWT role to the verified issuer, dedicated audience and approved claims for
+that protected publication identity. Confirm the provider's actual subject
+and claim representation at enrollment. The adapter's local claim comparison
+checks consistency. OpenBao validates the JWT signature and bound claims.
+
+Enroll the role to issue service tokens with an explicit maximum TTL of five
+minutes. Set `token_ttl`, `token_max_ttl` and `token_explicit_max_ttl` to at most
+five minutes, disable periodic tokens, and omit the default and identity
+policies. Grant the dedicated policy read access to the exact publisher KV v2
+data path and token self-revocation. Verify that the policy denies renewal
+regardless of the API's renewable flag. Record role and policy readback before
+enabling the route. The client contacts only the enrolled origin for JWT login,
+publisher read and self-revocation. It uses hostname-verified HTTPS with
+bounded responses and timeouts, and rejects redirects.
+Keep the KV record to `registry`, `registry_binding_sha256`, `username`,
+`token`, `scope` and `created_at`. The publisher requires an active KV version
+and the single `write:package` scope for the dedicated organization.
+
+After verifying the registry pin and confirming OpenBao self-revocation, the
+adapter creates an owner-only mode 0600 handoff under the runner's temporary
+directory. A failed or ambiguous exchange blocks publication. If OpenBao issued
+a token but no revocation could be confirmed, its enrolled lease limits its
+lifetime. The Forgejo PAT has a separate lifecycle. Automated rotation must
+verify a replacement, deliver it to the intended consumer and revoke the
+superseded PAT. The publisher reads the PAT through standard input to Docker
+and removes Docker's temporary configuration on success or failure. The
+workflow removes the handoff in its always-run cleanup step.
 
 New publication targets only the approved Forgejo binding. Preserve historical
 GHCR images, evidence and rollback access, including already deployed images.
@@ -132,8 +163,8 @@ with GitHub's repository, merged PR, merge parents, main history, native PR chec
 and live protection. It requires a same-repository PR integrated by the owner
 using a two-parent merge commit. Squash and rebase integrations are outside this
 path. The source checkout must match the verifier's reviewed workflow,
-publication code, registry binding implementation and protection policy. The
-workflow and guard confirm the exact branch ref during publication. GitHub's
+publication code, OpenBao adapter, registry binding implementation and
+protection policy. The workflow and guard confirm the exact branch ref during publication. GitHub's
 run API returns the short branch name.
 
 Both native verify jobs and both native publish jobs must have succeeded in the
@@ -162,9 +193,9 @@ requires an eligible main run following reviewed integration into main.
 
 ## Verification and completion
 
-Local tests exercise main-only eligibility, exact checkout, private credential
-routing, partial pushes, digest-only provenance, rejected registry evidence and
-redacted output. Run Actionlint and observe both native story PR checks with
+Local tests exercise main-only eligibility, exact checkout, mock OpenBao
+exchange and revocation, credential routing, partial pushes, digest-only
+provenance, rejected registry evidence and redacted output. Run Actionlint and observe both native story PR checks with
 publication skipped. Cutover requires an authorized disposable Forgejo
 push, digest inspection and pull through the approved path, plus separate
 runtime and migration consumer pull evidence. The first eligible main
