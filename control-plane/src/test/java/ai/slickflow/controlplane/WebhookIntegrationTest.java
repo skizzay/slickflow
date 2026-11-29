@@ -5,6 +5,7 @@ import ai.slickflow.controlplane.webhook.application.port.in.ReceiveWebhook;
 import ai.slickflow.controlplane.webhook.application.port.in.SignedWebhook;
 import ai.slickflow.controlplane.webhook.domain.Reception;
 import ai.slickflow.controlplane.webhook.domain.WebhookException;
+import ai.slickflow.controlplane.execution.application.port.in.DispatchApprovedEvent;
 import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -22,6 +23,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import org.flowable.engine.ProcessEngine;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -211,13 +213,30 @@ class WebhookIntegrationTest {
     }
 
     @Test
-    void scheduledProcessorResumesPendingDeliveryAfterRestart() throws Exception {
-        assertThat(send(request(UUID.randomUUID(), "ping", "{}"))).isEqualTo(202);
+    void signedIssueIsReceivedAndClassifiedAcrossWorkflowFreeRestart() throws Exception {
+        assertHealthyAndWorkflowFree();
+        var id = UUID.randomUUID();
+        assertThat(send(request(id, "issues", ISSUE))).isEqualTo(202);
+        assertThat(jdbc.queryForObject("select state from webhook_inbox where delivery_id=?", String.class, id)).isEqualTo("RECEIVED");
         context.close();
         start(true);
         long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
         while (count("webhook_event") == 0 && System.nanoTime() < deadline) Thread.sleep(20);
-        assertThat(jdbc.queryForObject("select event_kind from webhook_event", String.class)).isEqualTo("PING");
-        assertThat(jdbc.queryForObject("select state from webhook_inbox", String.class)).isEqualTo("PROCESSED");
+        assertThat(jdbc.queryForObject("select event_kind from webhook_event where delivery_id=?", String.class, id)).isEqualTo("ISSUE");
+        assertThat(jdbc.queryForObject("select state from webhook_inbox where delivery_id=?", String.class, id)).isEqualTo("PROCESSED");
+        assertHealthyAndWorkflowFree();
+    }
+
+    private void assertHealthyAndWorkflowFree() throws Exception {
+        var health = HttpRequest.newBuilder(endpoint.resolve("/actuator/health")).timeout(Duration.ofSeconds(10)).GET();
+        assertThat(send(health)).isEqualTo(200);
+        for (String table : List.of("workflow_definition", "activity_definition", "workflow_run", "job", "workflow_source_delivery")) {
+            assertThat(count(table)).as(table).isZero();
+        }
+        var engine = context.getBean(ProcessEngine.class);
+        assertThat(engine.getRepositoryService().createDeploymentQuery().count()).isZero();
+        assertThat(engine.getRepositoryService().createProcessDefinitionQuery().count()).isZero();
+        assertThat(engine.getRuntimeService().createProcessInstanceQuery().count()).isZero();
+        assertThat(context.getBeansOfType(DispatchApprovedEvent.class)).isEmpty();
     }
 }

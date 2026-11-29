@@ -8,7 +8,7 @@ The intended stack is Java/Spring Boot with PostgreSQL and a separate Java worke
 
 - [Flowable decision record](decisions/0002-flowable-spike-in-progress.md) — accepted bounded feasibility result; GitHub integration remains follow-up work.
 
-- [Control-plane persistence bootstrap](control-plane-persistence.md) — implemented schema ownership, execution intent persistence, atomic approved startup (#89), indexed classified source-delivery claims/checkpoints (#103) and opt-in single-story inbox dispatch (#84), migration executable, run/approval uniqueness (#86) and WebFlux boundary for #7.
+- [Control-plane persistence bootstrap](control-plane-persistence.md) — workflow-free startup and retained history (#134), schema ownership, execution intent persistence, atomic approved startup (#89), indexed classified source-delivery claims/checkpoints (#103) and opt-in single-story inbox dispatch (#84), migration executable, run/approval uniqueness (#86) and WebFlux boundary for #7.
 
 - [Verified webhook inbox](webhook-inbox.md) — HMAC ingress, metadata retention and asynchronous classification for #8; optional receipt-only hosting boundary for #114.
 

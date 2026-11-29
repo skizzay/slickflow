@@ -73,10 +73,11 @@ class ManualApprovalIntegrationTest {
             try (var output = exchange.getResponseBody()) { output.write(body); }
         });
         keys.start();
-        // Bootstrap registry exists before approval is enabled; no workflow instance is started.
+        // Explicitly provision a registry fixture before enabling approval.
         start(false);
-        definitionHash = jdbc.queryForObject("select content_sha256 from workflow_definition", String.class);
-        definitionId = jdbc.queryForObject("select definition_id from workflow_definition", String.class);
+        var definition = WorkflowFixtures.bootstrap(context);
+        definitionHash = definition.digest();
+        definitionId = definition.id();
         jdbc.update("insert into repository(id,github_id,full_name) values (?,42,'public/approval-fixture')", repo);
         jdbc.update("insert into epic(id,repository_id,issue_number) values (?,?,1)", epic, repo);
         jdbc.update("insert into story(id,epic_id,repository_id,issue_number) values (?,?,?,2)", story, epic, repo);

@@ -82,8 +82,9 @@ This is a manual single-pair facility, not a plan parser, DAG/dependency validat
 configuration resolver or general authority integration. The configuration digest
 is supplied for a snapshot reviewed out of band; this feature does not compute
 it from project files. Definition content is checked against the trusted registry.
-No remote calls occur inside the approval transaction. Flowable still owns later
-process progression; approval does not advance the packaged waiting process.
+No remote calls occur inside the approval transaction. The command records
+approval against the existing workflow registration, and a separate start
+operation is needed before Flowable can progress an instance.
 
 PostgreSQL and real HTTP/JWT tests cover subject/scope separation, body identity
 rejection, exact persisted pins, actor-bound replay across restart, configuration

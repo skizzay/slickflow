@@ -4,7 +4,7 @@ Instructions for people setting up and using SlickFlow belong here.
 
 Planned topics: installation, connecting a repository, approving work, following execution and reviewing results. Further setup instructions will be added as those capabilities become available.
 
-- [Local control-plane bootstrap](local-control-plane.md) — migrate the database, run the local health endpoint and optionally enable approved execution and configured signed-event dispatch; includes project identity and preservation of existing local resources.
+- [Local control-plane bootstrap](local-control-plane.md) — migrate the database, start with an empty registry (#134), and check the local health endpoint. Includes prerequisites for optional legacy execution and configured signed-event dispatch.
 
 - [GitHub webhook inbox](github-webhooks.md) — enable signed delivery ingestion and inspect processing status; includes the optional receipt-only hosting overlay, secret delivery and pending admin ingress gates (#114).
 
