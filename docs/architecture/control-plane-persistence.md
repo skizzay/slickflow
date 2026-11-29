@@ -21,7 +21,10 @@ The PostgreSQL integration tests check application registration and Flowable
 deployment and definition counts independently. They also check HTTP health and
 signed receipt/classification across restart, and preservation of retained
 registrations, definitions, a waiting run and its engine history. Verify inventory
-separately from health on an existing database.
+separately from health on an existing database. The
+[hosted inventory](../user-guide/control-plane-hosting.md#read-only-workflow-inventory)
+reads registrations, engine definitions, runtime instances and retained history
+from both schemas in one read-only snapshot.
 
 ## Selected stack
 

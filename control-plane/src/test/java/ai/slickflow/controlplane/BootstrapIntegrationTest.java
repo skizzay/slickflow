@@ -4,7 +4,10 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -20,6 +23,7 @@ import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.jdbc.core.ColumnMapRowMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -83,7 +87,7 @@ class BootstrapIntegrationTest {
     }
 
     @Test
-    void emptyDatabaseMigratesAndRestartsWithoutDeployingOrLosingData() {
+    void emptyDatabaseMigratesAndRestartsWithoutDeployingOrLosingData() throws Exception {
         try (var context = start(true)) {
             var jdbc = context.getBean(JdbcTemplate.class);
             assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where success and version is not null", Integer.class)).isEqualTo(1);
@@ -97,7 +101,24 @@ class BootstrapIntegrationTest {
             var jdbc = context.getBean(JdbcTemplate.class);
             assertThat(jdbc.queryForObject("select full_name from repository", String.class)).isEqualTo("public/fixture");
             assertNoWorkflowsOrExecution(context);
+            assertThat(readWorkflowInventory())
+                    .containsEntry("workflow_registrations", 0L)
+                    .containsEntry("engine_definitions", 0L)
+                    .containsEntry("runtime_instances", 0L)
+                    .containsEntry("domain_runs", 0L)
+                    .containsEntry("historic_instances", 0L)
+                    .containsEntry("flyway_versioned_rows", 1L)
+                    .containsEntry("flyway_failed_rows", 0L)
+                    .hasEntrySatisfying("flyway_v1_checksum", checksum -> assertThat(checksum).isInstanceOf(Integer.class))
+                    .hasEntrySatisfying("flowable_schema_version", version -> assertThat(version).asString().startsWith("8."));
         }
+    }
+
+    @Test
+    void workflowInventoryFailsWhenSchemaIsMissing() {
+        assertThatThrownBy(this::readWorkflowInventory)
+                .isInstanceOfSatisfying(SQLException.class, error ->
+                        assertThat(error.getSQLState()).isEqualTo("42P01"));
     }
 
     @Test
@@ -116,6 +137,12 @@ class BootstrapIntegrationTest {
             jdbc.update("insert into epic(id,repository_id,issue_number) values (?,?,1)", epic, repository);
             jdbc.update("insert into story(id,epic_id,repository_id,issue_number) values (?,?,?,7)", story, epic, repository);
             definition = WorkflowFixtures.bootstrap(context).id();
+            assertThat(readWorkflowInventory())
+                    .containsEntry("workflow_registrations", 1L)
+                    .containsEntry("engine_definitions", 1L)
+                    .containsEntry("runtime_instances", 0L)
+                    .containsEntry("domain_runs", 0L)
+                    .containsEntry("historic_instances", 0L);
             var transaction = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
             String pinnedDefinition = definition;
             instance = transaction.execute(status -> {
@@ -146,7 +173,10 @@ class BootstrapIntegrationTest {
                   </process>
                 </definitions>
                 """;
-            engine.getRepositoryService().createDeployment().addString("fixture-v2.bpmn20.xml", xml).deploy();
+            var deployment = engine.getRepositoryService().createDeployment().addString("fixture-v2.bpmn20.xml", xml).deploy();
+            var secondDefinition = engine.getRepositoryService().createProcessDefinitionQuery()
+                    .deploymentId(deployment.getId()).singleResult();
+            engine.getRepositoryService().suspendProcessDefinitionById(secondDefinition.getId());
             // Default startup must also preserve metadata for definitions it does not recognize.
             jdbc.update("update workflow_definition set content_sha256=?", "0".repeat(64));
             registry = jdbc.queryForList("select * from workflow_definition");
@@ -175,6 +205,44 @@ class BootstrapIntegrationTest {
                     .containsEntry("configuration_sha256", "a".repeat(64))
                     .containsEntry("approved_by", "test-fixture-not-human-approval");
             assertThat(jdbc.queryForObject("select state from story", String.class)).isEqualTo("DRAFT");
+            assertThat(readWorkflowInventory())
+                    .containsEntry("workflow_registrations", 1L)
+                    .containsEntry("engine_deployments", 2L)
+                    .containsEntry("engine_definitions", 2L)
+                    .containsEntry("active_engine_definitions", 1L)
+                    .containsEntry("suspended_engine_definitions", 1L)
+                    .containsEntry("unknown_definition_state", 0L)
+                    .containsEntry("runtime_instances", 1L)
+                    .containsEntry("domain_runs", 1L)
+                    .containsEntry("historic_instances", 1L)
+                    .containsEntry("ended_historic_instances", 0L)
+                    .containsEntry("registrations_without_definition", 0L)
+                    .containsEntry("runs_without_definition", 0L)
+                    .containsEntry("runtime_instances_without_definition", 0L)
+                    .containsEntry("historic_instances_without_definition", 0L);
+            jdbc.update("insert into workflow_definition values ('unmatched', 1, ?, 'missing-fixture')", "f".repeat(64));
+            assertThat(readWorkflowInventory())
+                    .containsEntry("workflow_registrations", 2L)
+                    .containsEntry("engine_definitions", 2L)
+                    .containsEntry("registrations_without_definition", 1L);
+        }
+    }
+
+    private Map<String, Object> readWorkflowInventory() throws Exception {
+        String inventory = Files.readString(Path.of("..", "scripts", "inventory-workflow-state.sql"));
+        try (var connection = DriverManager.getConnection(url, login, loginPassword);
+             var statement = connection.createStatement()) {
+            boolean result = statement.execute(inventory);
+            while (!result && statement.getUpdateCount() != -1) {
+                result = statement.getMoreResults();
+            }
+            assertThat(result).as("Inventory should return one aggregate row").isTrue();
+            try (var rows = statement.getResultSet()) {
+                assertThat(rows.next()).isTrue();
+                var row = new ColumnMapRowMapper().mapRow(rows, 0);
+                assertThat(rows.next()).isFalse();
+                return row;
+            }
         }
     }
 
