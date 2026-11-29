@@ -293,55 +293,51 @@ existing receipt route and accepted data through the admin/operator boundary.
 
 ## Goal 1 workflow inventory and preservation
 
-[Story #137](https://github.com/skizzay/slickflow/issues/137) records the
-owner-supplied PostgreSQL inventory from November 29, 2026 at 03:25 UTC.
-The owner supplied the live query export. Independent verification used a
-disposable database. The live snapshot shows the following counts.
+[Story #137](https://github.com/skizzay/slickflow/issues/137) supplies the tested
+read-only inventory and preserving transition plan. The owner provided an initial
+query export; SlickFlow subsequently verified the deployed bootstrap resource and
+its stored references directly through the existing database connection. The
+registration and deployed resource match the packaged bootstrap source. No other
+definitions or resources share its deployment, and the inspected domain and engine
+tables contain no dependent work. Operational identities, hashes, counts and the
+exact removal scope remain in the owner-controlled evidence and approval record.
 
-| Measure | Count |
-|---|---:|
-| Domain workflow registrations | 1 |
-| Activity registrations | 0 |
-| Flowable deployments | 1 |
-| Flowable definitions | 1 active, 0 suspended, 0 unknown |
-| Current process instances | 0 |
-| Stored domain runs | 0 |
-| Historic process instances, including ended instances | 0 |
-| Registrations, runs, current instances or historic instances missing a definition | 0 in each group |
-| Jobs, source delivery checkpoints and manual approvals | 0 in each group |
-| Inbox records | 8 |
+A disposable run of the packaged migrator reproduced the stored V1 and engine
+schema identities. Matching identities do not replace the final release's live
+schema/grant validation, expected prior runtime/configuration binding or fresh
+reference checks. The history-level property was not present; the readback proves
+absence of stored history, not that execution never occurred or a particular
+history configuration was active.
 
-The snapshot reports PostgreSQL 18.6, one versioned Flyway row with V1 checksum
-`611965511`, zero failed migration rows and Flowable schema version
-`8.0.0.0`. A local run of the repository's packaged migrator on disposable
-PostgreSQL 18.6 reproduced the checksum and engine schema version. The reported
-runtime source and the reviewed workflow-free change also use identical V1
-migration bytes and the same Flowable version. These checks establish matching
-schema identities. Candidate compatibility still requires live schema/grant
-validation and confirmation of the exact release and runtime configuration.
-The aggregate snapshot leaves exact definition identity, current artifact and
-health, effective switches, schema ownership, grants and engine history
-configuration to be checked before rollout.
+The owner approved the exact bootstrap removal plan for implementation on
+November 29, 2026. This approval does not authorize a production deletion, release,
+PR merge or deployment. The exact eligible main release/configuration and
+maintenance operation require separate approval through #138/#140.
 [Read-only inventory](../user-guide/control-plane-hosting.md#read-only-workflow-inventory)
 describes that capture.
 
 The source of the previously reported runtime registers a packaged bootstrap
-workflow at startup. The inventory is consistent with that source behavior.
+workflow at startup. The direct identity and resource checks confirmed that source behavior.
 The [workflow-free startup](../architecture/control-plane-persistence.md#workflow-free-startup)
 preserves stored registrations and definitions, so changing the runtime alone
-would leave the observed workflow registered. The proposed preserving transition
+would leave the observed workflow registered. The approved preserving transition
 uses the existing database and removes only the unused bootstrap registration
 and its matching engine deployment if the identity and reference checks confirm
 that scope. Hold the transition for review if identity, dependency,
 or compatibility evidence is missing or unexpected.
 
-1. Privately match the sole domain registration and Flowable definition and
+1. Before execution, privately recheck the sole domain registration and Flowable definition and
    deployment to the known packaged bootstrap version and resource. Check that
    no other definitions or resources that need preservation share the
    deployment. Verify zero dependent runtime instances, manual approvals,
    stored runs and retained engine history. Confirm history settings and
    retention so the zero historic count can be interpreted correctly.
-2. Bind that exact scope, the compatible main release and the expected prior
+2. Use the supported non-cascading Flowable deployment operation and the existing
+   shared transaction boundary for the exact domain/engine removal. Test rollback
+   and interrupted-operation reconciliation on disposable PostgreSQL before live
+   use. Do not delete engine internals directly or broaden the approved scope.
+   Stop/fence the old runtime and other writers during the coordinated operation
+   so they cannot reseed the registration. Bind that exact scope, the compatible main release and the expected prior
    runtime/configuration to a separate owner approval. Under coordinated
    maintenance, recheck the bindings and references before the authorized
    operation. Preserve the inbox with its receipt/classification evidence,
