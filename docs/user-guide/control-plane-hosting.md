@@ -127,7 +127,9 @@ Use separate administrator-provisioned, OpenBao-managed read-only Forgejo access
 to stage each approved digest on its host. Verify access for each consumer before
 staging a release. Both Compose recipes use an explicit never-pull policy and
 require the staged image to be present. Registry credentials belong to the hosting
-operator and stay outside both containers.
+operator and stay outside both containers. Verify delivery and access for
+both replacements through the
+[operator rotation procedure](control-plane-ci.md#forgejo-pat-rotation).
 
 Both image labels must identify the same approved full source commit; compare the
 two preflight outputs across hosts. The Pi requires no migrator image/password and

@@ -53,8 +53,10 @@ are separate from this plan.
 [#148](https://github.com/skizzay/slickflow/issues/148) moves
 image publication and verification to the existing private Forgejo registry.
 It follows #135 and #136 and precedes deployment authorization (#138) and the
-first main release (#139). Its registry access checks do not authorize live
-rollout (#140).
+first main release (#139). Verify supported operator rotation for the first
+Epic. The separate [automated rotation backlog](https://github.com/skizzay/slickflow/issues/151)
+is outside the Epic's dependencies. Registry readiness and authorization to
+roll out (#140) are separate gates.
 
 Reviewed implementation lands through story → epic → main. Then a verified main
 release is published and separately authorized for deployment. Keep the Epic open

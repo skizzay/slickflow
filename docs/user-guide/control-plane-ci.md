@@ -69,11 +69,11 @@ automatic image purge or rollback.
 ## Registry access and reruns
 
 The administrator owns the approved network path, TLS, scoped Forgejo publisher
-and read-only consumer identities, OpenBao custody and automated credential
-rotation. Confirm private namespace visibility, capacity and retention before
-enabling publication. Restrict the `control-plane-publication` environment to
-reviewed main and require owner approval without bypass. The approved route,
-role enrollment and automated rotation still require live verification. The
+and read-only consumer identities, OpenBao custody and Forgejo PAT rotation.
+Confirm private namespace visibility, capacity and retention before enabling
+publication. Restrict the `control-plane-publication` environment to reviewed
+main and require owner approval without bypass. The approved route, role
+enrollment and operator rotation still require live verification. The
 GitHub publication environment is configured with owner review, exact-main branch
 admission, administrator bypass disabled and the approved binding pin; recheck
 that policy before activation.
@@ -115,11 +115,10 @@ After verifying the registry pin and confirming OpenBao self-revocation, the
 adapter creates an owner-only mode 0600 handoff under the runner's temporary
 directory. A failed or ambiguous exchange blocks publication. If OpenBao issued
 a token but no revocation could be confirmed, its enrolled lease limits its
-lifetime. The Forgejo PAT has a separate lifecycle. Automated rotation must
-verify a replacement, deliver it to the intended consumer and revoke the
-superseded PAT. The publisher reads the PAT through standard input to Docker
-and removes Docker's temporary configuration on success or failure. The
-workflow removes the handoff in its always-run cleanup step.
+lifetime. The Forgejo PAT has a separate lifecycle. The publisher reads the PAT
+through standard input to Docker and removes Docker's temporary configuration
+on success or failure. The workflow removes the handoff in its always-run
+cleanup step.
 
 New publication targets only the approved Forgejo binding. Preserve historical
 GHCR images, evidence and rollback access, including already deployed images.
@@ -138,6 +137,24 @@ Manual dispatch can start validation on other selected refs. Only dispatch on
 `refs/heads/main` is eligible for publication. GitHub requires the workflow on
 the default branch before offering dispatch. Prior Epic-built artifacts remain
 ineligible even if their commit later enters main.
+
+### Forgejo PAT rotation
+
+For the first Epic, [#148](https://github.com/skizzay/slickflow/issues/148)
+requires a verified administrator-operated rotation procedure for the
+publisher and both read-only consumer identities. Before accepting the story,
+demonstrate a supported replacement for each identity with its exact package
+scope. Update and read back the matching OpenBao record, then deliver and verify
+the replacement through its intended publication or deployment path. Revoke
+the predecessor and verify old-token rejection, accounting for the registry
+bearer-token lifetime. Demonstrate recovery from interruption without losing
+consumer access. Retain sanitized evidence.
+
+The owner temporarily deferred automated Forgejo PAT rotation to
+[#151](https://github.com/skizzay/slickflow/issues/151), outside the dependencies
+of #148 and Epic #128. Automation design, cadence, server upgrades, broader
+administrative authority and identity changes require separate approval. Database
+and other credential-management requirements continue to apply.
 
 ## Verify a release candidate
 

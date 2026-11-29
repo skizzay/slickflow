@@ -40,7 +40,7 @@ publishing its sensitive details.
 | Persistence | Dedicated SlickFlow database on the selected remote PostgreSQL service | Admin reports private access restrictions verified; SlickFlow backup coverage and application persistence acceptance pending |
 | Access | Existing administration plus restricted cross-host maintenance interface | Admin reports SlickFlow-specific TLS/LDAP/source restrictions and positive/negative tests passed |
 | Packaging | Docker Compose runtime on Pi; reuse remote database | Pi Docker/Compose deployments previously verified; admin reports native runtime deployed; host-restart acceptance pending |
-| Registry | Existing private Forgejo registry on the Pi with commit-linked immutable digests | General registry access previously verified. SlickFlow OpenBao credential custody reported. Enrolled delivery, automated rotation, publisher and consumer access, capacity and retention verification pending under [#148](https://github.com/skizzay/slickflow/issues/148). |
+| Registry | Existing private Forgejo registry on the Pi with commit-linked immutable digests | General registry access previously verified. SlickFlow OpenBao credential custody reported. Enrolled delivery, verified operator PAT rotation, publisher and consumer access, capacity and retention verification pending under [#148](https://github.com/skizzay/slickflow/issues/148). |
 | Ingress | Existing Cloudflare Tunnel public ingress; proposed route through Pi Caddy to runtime | Pi Caddy currently serves legacy loopback compatibility routes; SlickFlow public route, origin security, TLS ownership and rate limiting unprovisioned/unverified |
 | DNS | Dedicated local SlickFlow service record resolves to Pi | Owner inventory only; this does not establish public DNS or ingress |
 | Secrets | Existing OpenBao 2.7.2 available on database host | Admin reports SlickFlow policies, restricted machine access, separate consumer delivery and automated rotation/recovery verified |
@@ -251,11 +251,13 @@ The [CI guide](../user-guide/control-plane-ci.md) defines native PR verification
 and main-only Forgejo publication with registry binding, commit, manifest
 digest and run records (#112, #135, #148). Publication requires both architecture
 checks and a trusted exact-main event. PR checks use read-only GitHub permissions
-and receive no registry access. The first-party OpenBao adapter retrieves the exact publisher secret after
-native smoke checks and confirms token self-revocation before publication.
-Enrolled delivery, automated PAT rotation and live registry verification remain
-gates for #148. Successful first main publication remains
-evidence to collect under #139.
+and receive no registry access. The first-party OpenBao adapter retrieves the
+exact publisher secret after native smoke checks and confirms token
+self-revocation before publication. Enrolled delivery, verified
+[operator PAT rotation](../user-guide/control-plane-ci.md#forgejo-pat-rotation)
+and live registry verification remain gates for #148. Automated Forgejo PAT
+rotation is deferred to [#151](https://github.com/skizzay/slickflow/issues/151).
+Successful first main publication remains evidence to collect under #139.
 
 ## Forgejo deployment authorization
 
