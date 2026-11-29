@@ -293,46 +293,68 @@ existing receipt route and accepted data through the admin/operator boundary.
 
 ## Goal 1 workflow inventory and preservation
 
-[Story #137](https://github.com/skizzay/slickflow/issues/137) requires the operator
-to read back the initialized deployment before any transition. The November 24
-report observed zero jobs, domain runs and dispatch checkpoints, and verified
-schema/history and grants. It did not enumerate domain registrations or engine
-definitions, current process instances or engine history. Those observations are
-historical, administrator-reported, and not independently reproduced. Fresh
-running identity and complete count evidence are pending.
+[Story #137](https://github.com/skizzay/slickflow/issues/137) records the
+owner-supplied PostgreSQL inventory from November 29, 2026 at 03:25 UTC.
+The owner supplied the live query export. Independent verification used a
+disposable database. The live snapshot shows the following counts.
 
-The source of the reported runtime artifact registers a packaged bootstrap
-workflow at startup. The newer [workflow-free startup](../architecture/control-plane-persistence.md#workflow-free-startup)
-preserves registrations and definitions that already exist. The reported deployed
-source and the reviewed workflow-free change use identical V1 migration bytes and
-the same Flowable version. The operator must still verify the live schema, stored
-checksum, engine history identity and the final candidate's compatibility.
+| Measure | Count |
+|---|---:|
+| Domain workflow registrations | 1 |
+| Activity registrations | 0 |
+| Flowable deployments | 1 |
+| Flowable definitions | 1 active, 0 suspended, 0 unknown |
+| Current process instances | 0 |
+| Stored domain runs | 0 |
+| Historic process instances, including ended instances | 0 |
+| Registrations, runs, current instances or historic instances missing a definition | 0 in each group |
+| Jobs, source delivery checkpoints and manual approvals | 0 in each group |
+| Inbox records | 8 |
+
+The snapshot reports PostgreSQL 18.6, one versioned Flyway row with V1 checksum
+`611965511`, zero failed migration rows and Flowable schema version
+`8.0.0.0`. A local run of the repository's packaged migrator on disposable
+PostgreSQL 18.6 reproduced the checksum and engine schema version. The reported
+runtime source and the reviewed workflow-free change also use identical V1
+migration bytes and the same Flowable version. These checks establish matching
+schema identities. Candidate compatibility still requires live schema/grant
+validation and confirmation of the exact release and runtime configuration.
+The aggregate snapshot leaves exact definition identity, current artifact and
+health, effective switches, schema ownership, grants and engine history
+configuration to be checked before rollout.
 [Read-only inventory](../user-guide/control-plane-hosting.md#read-only-workflow-inventory)
-describes the scope and evidence to capture.
+describes that capture.
 
-The inventory determines the preserving transition.
+The source of the previously reported runtime registers a packaged bootstrap
+workflow at startup. The inventory is consistent with that source behavior.
+The [workflow-free startup](../architecture/control-plane-persistence.md#workflow-free-startup)
+preserves stored registrations and definitions, so changing the runtime alone
+would leave the observed workflow registered. The proposed preserving transition
+uses the existing database and removes only the unused bootstrap registration
+and its matching engine deployment if the identity and reference checks confirm
+that scope. Hold the transition for review if identity, dependency,
+or compatibility evidence is missing or unexpected.
 
-- With zero domain workflow registrations and zero deployed engine definitions,
-  reuse the initialized database if the candidate is compatible. Reconcile any
-  remaining deployments, runs, history, or missing-definition correlations with
-  the owner before rollout. Preserve the inbox, stored history, ownership, grants
-  and unrelated tenants.
-- With only unused packaged registrations or deployments, the owner can review
-  narrowly scoped removal of the exact unused records. Verify that no runtime
-  instances, pinned approvals, domain runs, or retained engine history depend on
-  them. Recheck the approved scope during coordinated maintenance. The old
-  bootstrap-enabled runtime could re-create the registration on restart, so
-  exclude it from the restart and rollback options after any approved removal.
-- With dependent runs, approvals, definitions or history, retain their identities
-  and correlations. The owner must approve a reviewed reconciliation or retention
-  and isolation plan that preserves these records and the receipt service, or
-  revise the zero-registration outcome. An incompatible schema, unknown counts,
-  or unexplained correlation gaps hold the transition for review. Suspension
-  leaves a definition deployed and counted.
+1. Privately match the sole domain registration and Flowable definition and
+   deployment to the known packaged bootstrap version and resource. Check that
+   no other definitions or resources that need preservation share the
+   deployment. Verify zero dependent runtime instances, manual approvals,
+   stored runs and retained engine history. Confirm history settings and
+   retention so the zero historic count can be interpreted correctly.
+2. Bind that exact scope, the compatible main release and the expected prior
+   runtime/configuration to a separate owner approval. Under coordinated
+   maintenance, recheck the bindings and references before the authorized
+   operation. Preserve the inbox with its receipt/classification evidence,
+   all other data, ownership, grants and unrelated tenants. Reconcile any
+   mismatch or partial failure before resuming service. The old runtime
+   would seed the bootstrap workflow on restart, so exclude it from the
+   restart and rollback options after removal.
+3. Verify the deployed artifact and receipt-only configuration, owner-approved
+   preservation evidence and health. Check zero domain workflow registrations
+   and zero deployed engine definitions after startup and restart.
 
 The inventory is read-only. [#138](https://github.com/skizzay/slickflow/issues/138)
-defines authorization and preservation controls. Before the
-[#140 rollout](https://github.com/skizzay/slickflow/issues/140), the owner approves
-the exact compatible main release and any state transition. The operator then
-uses coordinated maintenance and verifies the running state independently.
-Backup deferral and the receipt MVP stay in effect.
+defines authorization and preservation controls. The operator applies the
+specific owner-approved plan through the
+[#140 rollout](https://github.com/skizzay/slickflow/issues/140) and independently
+verifies the running state. Backup deferral and the receipt MVP stay in effect.
