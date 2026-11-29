@@ -28,17 +28,17 @@ Reuse the deployed Spring Boot/PostgreSQL foundation and accepted live webhook
 receipt/classification evidence. A webhook can be stored and classified without
 registering a workflow or starting work. Keep execution disabled.
 
-A healthy service with execution disabled is not proof that the workflow registry
-is empty: the current [persistence bootstrap](../architecture/control-plane-persistence.md)
-registers a packaged definition. Verify both application registration and engine
-definition inventory, and support normal startup/restart with zero registered
-workflows. Preserve retained data and history; this planning reset authorizes no
-live deletion, schema reset, workflow removal or configuration change.
+The [workflow-free runtime](../architecture/control-plane-persistence.md#workflow-free-startup)
+supports normal startup and restart with zero registered workflows and preserves
+retained data and history. Goal 1 live acceptance still requires verification
+of both the application registry and the Flowable definition inventory alongside
+service health. Review retained live data and its preservation under #137.
 
 ### Goal 1 delivery breakdown
 
-The owner authorized nine small stories under #128: delivery/release rules #133,
-workflow-free startup #134, main-only publication #135, main protection #142, release verification #136,
+The owner authorized ten small stories under #128: delivery/release rules #133,
+workflow-free startup #134, main-only publication #135, main protection #142,
+release verification #136, Forgejo registry migration #148,
 live inventory/preservation plan #137, deployment authorization #138, actual main
 release publication #139, and live rollout/empty-registry readback #140. Exact
 acceptance/dependencies remain in those issues and their native parent links.
@@ -48,6 +48,12 @@ consumes the agreed protection and reviewed-integration evidence. Main protectio
 must be active and verified before release-candidate integration and #139's first
 eligible main release. The actual policy and repository-setting authorization are
 separate from this plan; current protection is not implied by an issue or guide.
+
+[#148](https://github.com/skizzay/slickflow/issues/148) moves
+image publication and verification to the existing private Forgejo registry.
+It follows #135 and #136 and precedes deployment authorization (#138) and the
+first main release (#139). Its registry access checks do not authorize live
+rollout (#140).
 
 Reviewed implementation lands through story → epic → main. Then a verified main
 release is published and separately authorized for deployment. Keep the Epic open

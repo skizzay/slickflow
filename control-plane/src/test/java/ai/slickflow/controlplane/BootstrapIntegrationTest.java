@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.flowable.engine.ProcessEngine;
+import org.flowable.engine.repository.ProcessDefinition;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -82,29 +83,30 @@ class BootstrapIntegrationTest {
     }
 
     @Test
-    void emptyDatabaseMigratesAndRestartsWithoutRedeployingOrLosingData() {
-        String definition;
+    void emptyDatabaseMigratesAndRestartsWithoutDeployingOrLosingData() {
         try (var context = start(true)) {
             var jdbc = context.getBean(JdbcTemplate.class);
             assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where success and version is not null", Integer.class)).isEqualTo(1);
             assertThat(jdbc.queryForObject("select count(*) from information_schema.tables where table_schema='slickflow' and table_name <> 'flyway_schema_history'", Integer.class)).isEqualTo(14);
             assertThat(jdbc.queryForObject("select count(*) from information_schema.tables where table_schema='flowable'", Integer.class)).isPositive();
             jdbc.update("insert into repository(id,github_id,full_name) values (?,1,'public/fixture')", UUID.randomUUID());
-            definition = jdbc.queryForObject("select definition_id from workflow_definition", String.class);
+            assertNoWorkflowsOrExecution(context);
         }
         try (var ignored = start(true)) { /* Repeated migrations are a no-op. */ }
         try (var context = start(false)) {
             var jdbc = context.getBean(JdbcTemplate.class);
             assertThat(jdbc.queryForObject("select full_name from repository", String.class)).isEqualTo("public/fixture");
-            assertThat(jdbc.queryForObject("select definition_id from workflow_definition", String.class)).isEqualTo(definition);
-            assertThat(context.getBean(ProcessEngine.class).getRepositoryService().createDeploymentQuery().count()).isEqualTo(1);
+            assertNoWorkflowsOrExecution(context);
         }
     }
 
     @Test
-    void waitingRunKeepsDefinitionAndApprovalIdentityAcrossRestartAndNewDeployment() {
+    void retainedDefinitionsAndHistorySurviveDefaultRestart() throws Exception {
         String instance;
         String definition;
+        List<String> engineDefinitions;
+        List<Map<String, Object>> registry;
+        Map<String, Object> runRow;
         UUID run = UUID.randomUUID();
         try (var context = start(true)) {
             var jdbc = context.getBean(JdbcTemplate.class);
@@ -113,7 +115,7 @@ class BootstrapIntegrationTest {
             jdbc.update("insert into repository(id,github_id,full_name) values (?,1,'public/fixture')", repository);
             jdbc.update("insert into epic(id,repository_id,issue_number) values (?,?,1)", epic, repository);
             jdbc.update("insert into story(id,epic_id,repository_id,issue_number) values (?,?,?,7)", story, epic, repository);
-            definition = jdbc.queryForObject("select definition_id from workflow_definition", String.class);
+            definition = WorkflowFixtures.bootstrap(context).id();
             var transaction = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
             String pinnedDefinition = definition;
             instance = transaction.execute(status -> {
@@ -145,10 +147,24 @@ class BootstrapIntegrationTest {
                 </definitions>
                 """;
             engine.getRepositoryService().createDeployment().addString("fixture-v2.bpmn20.xml", xml).deploy();
+            // Default startup must also preserve metadata for definitions it does not recognize.
+            jdbc.update("update workflow_definition set content_sha256=?", "0".repeat(64));
+            registry = jdbc.queryForList("select * from workflow_definition");
+            runRow = jdbc.queryForMap("select * from workflow_run where id=?", run);
+            engineDefinitions = engine.getRepositoryService().createProcessDefinitionQuery().list().stream()
+                    .map(ProcessDefinition::getId).toList();
+            assertThat(engineDefinitions).hasSize(2);
+            assertThat(engine.getHistoryService().createHistoricProcessInstanceQuery().processInstanceId(instance).count()).isEqualTo(1);
         }
         try (var context = start(false)) {
             var engine = context.getBean(ProcessEngine.class);
             var jdbc = context.getBean(JdbcTemplate.class);
+            assertThat(jdbc.queryForList("select * from workflow_definition")).isEqualTo(registry);
+            assertThat(jdbc.queryForMap("select * from workflow_run where id=?", run)).isEqualTo(runRow);
+            assertThat(engine.getRepositoryService().createProcessDefinitionQuery().list())
+                    .extracting(ProcessDefinition::getId).containsExactlyInAnyOrderElementsOf(engineDefinitions);
+            var history = engine.getHistoryService().createHistoricProcessInstanceQuery().processInstanceId(instance).singleResult();
+            assertThat(history.getProcessDefinitionId()).isEqualTo(definition);
             var process = engine.getRuntimeService().createProcessInstanceQuery().processInstanceId(instance).singleResult();
             assertThat(process.getProcessDefinitionId()).isEqualTo(definition);
             assertThat(engine.getRuntimeService().getActiveActivityIds(instance)).containsExactly("awaitImplementation");
@@ -163,41 +179,55 @@ class BootstrapIntegrationTest {
     }
 
     @Test
-    void approvedWorkflowRegistrationIsOptInRepeatableAndStartsNoInstance() {
+    void legacyExecutionValidatesExplicitRegistrationWithoutChangingItOrStartingWork() throws Exception {
         String definition;
-        try (var context = start(true, "--slickflow.execution.enabled=true")) {
-            var jdbc = context.getBean(JdbcTemplate.class);
-            definition = jdbc.queryForObject("select definition_id from workflow_definition where workflow_key='approved-story'", String.class);
-            assertThat(jdbc.queryForObject("select count(*) from workflow_definition", Integer.class)).isEqualTo(2);
-            assertThat(jdbc.queryForMap("select input_contract_version,output_contract_version from activity_definition where activity_key='develop-story'"))
-                    .containsEntry("input_contract_version", 1).containsEntry("output_contract_version", 1);
-            assertThat(context.getBean(ProcessEngine.class).getRuntimeService().createProcessInstanceQuery().count()).isZero();
+        try (var context = start(true)) {
+            definition = WorkflowFixtures.approvedStory(context).id();
         }
-        try (var context = start(false, "--slickflow.execution.enabled=true")) {
-            assertThat(context.getBean(JdbcTemplate.class).queryForObject("select definition_id from workflow_definition where workflow_key='approved-story'", String.class))
-                    .isEqualTo(definition);
-            assertThat(context.getBean(ProcessEngine.class).getRepositoryService().createDeploymentQuery().count()).isEqualTo(2);
+        for (int startup = 0; startup < 2; startup++) {
+            try (var context = start(false, "--slickflow.execution.enabled=true")) {
+                var jdbc = context.getBean(JdbcTemplate.class);
+                assertThat(jdbc.queryForObject("select definition_id from workflow_definition", String.class)).isEqualTo(definition);
+                assertThat(jdbc.queryForMap("select input_contract_version,output_contract_version from activity_definition where activity_key='develop-story'"))
+                        .containsEntry("input_contract_version", 1).containsEntry("output_contract_version", 1);
+                var engine = context.getBean(ProcessEngine.class);
+                assertThat(engine.getRepositoryService().createDeploymentQuery().count()).isEqualTo(1);
+                assertThat(engine.getRuntimeService().createProcessInstanceQuery().count()).isZero();
+                assertThat(jdbc.queryForObject("select count(*) from workflow_run", Integer.class)).isZero();
+                assertThat(jdbc.queryForObject("select count(*) from job", Integer.class)).isZero();
+            }
         }
     }
 
     @Test
-    void changedApprovedActivityContractFailsRegistration() {
-        try (var context = start(true, "--slickflow.execution.enabled=true")) {
+    void legacyExecutionRequiresExistingRegistrationAndCannotSeedIt() {
+        assertThatThrownBy(() -> start(true, "--slickflow.execution.enabled=true"))
+                .hasStackTraceContaining("Approved execution requires a registered approved-story v1 workflow");
+        try (var context = start(false)) {
+            assertNoWorkflowsOrExecution(context);
+        }
+    }
+
+    @Test
+    void changedApprovedActivityContractFailsLegacyExecutionStartup() throws Exception {
+        try (var context = start(true)) {
+            WorkflowFixtures.approvedStory(context);
             context.getBean(JdbcTemplate.class).update("update activity_definition set input_contract_version=2 where activity_key='develop-story'");
         }
         assertThatThrownBy(() -> start(false, "--slickflow.execution.enabled=true"))
-                .hasStackTraceContaining("Approved activity registry incompatible");
+                .hasStackTraceContaining("startApprovedExecution")
+                .hasStackTraceContaining("Approved activity registry requires develop-story v1 with v1 input and output contracts");
     }
 
     @Test
-    void engineAndDomainWritesRollbackTogether() {
+    void engineAndDomainWritesRollbackTogether() throws Exception {
         try (var context = start(true)) {
             var engine = context.getBean(ProcessEngine.class);
             var jdbc = context.getBean(JdbcTemplate.class);
             assertThat(context.getBeansOfType(PlatformTransactionManager.class)).hasSize(1);
             assertThat(context.getBean(PlatformTransactionManager.class)).isInstanceOf(JdbcTransactionManager.class);
             var transaction = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
-            String definition = jdbc.queryForObject("select definition_id from workflow_definition", String.class);
+            String definition = WorkflowFixtures.bootstrap(context).id();
             assertThatThrownBy(() -> transaction.executeWithoutResult(status -> {
                 engine.getRuntimeService().startProcessInstanceById(definition);
                 jdbc.update("insert into repository(id,github_id,full_name) values (?,1,'public/rollback')", UUID.randomUUID());
@@ -222,11 +252,13 @@ class BootstrapIntegrationTest {
     }
 
     @Test
-    void changedRegisteredContentFailsStartupRatherThanMutatingDefinition() {
+    void changedRegisteredContentFailsLegacyExecutionStartup() throws Exception {
         try (var context = start(true)) {
+            WorkflowFixtures.approvedStory(context);
             context.getBean(JdbcTemplate.class).update("update workflow_definition set content_sha256=?", "0".repeat(64));
         }
-        assertThatThrownBy(() -> start(false)).hasStackTraceContaining("Workflow registry incompatible");
+        assertThatThrownBy(() -> start(false, "--slickflow.execution.enabled=true"))
+                .hasStackTraceContaining("Approved workflow registry incompatible");
     }
 
     @Test
@@ -255,7 +287,7 @@ class BootstrapIntegrationTest {
                     .hasStackTraceContaining("permission denied");
             assertThatThrownBy(() -> jdbc.execute("create table flowable.unwanted(id int)"))
                     .hasStackTraceContaining("permission denied");
-            assertThat(context.getBean(ProcessEngine.class).getRepositoryService().createDeploymentQuery().count()).isEqualTo(1);
+            assertNoWorkflowsOrExecution(context);
         }
     }
 
@@ -294,7 +326,7 @@ class BootstrapIntegrationTest {
         for (int restart = 0; restart < 2; restart++) {
             try (var context = start(false, "--slickflow.database.engine-schema=ff_engine")) {
                 var jdbc = context.getBean(JdbcTemplate.class);
-                assertThat(jdbc.queryForObject("select count(*) from workflow_definition", Integer.class)).isEqualTo(1);
+                assertNoWorkflowsOrExecution(context);
                 try (var first = context.getBean(DataSource.class).getConnection();
                      var second = context.getBean(DataSource.class).getConnection()) {
                     assertThat(first.getSchema()).isEqualTo("ff_domain");
@@ -330,10 +362,23 @@ class BootstrapIntegrationTest {
             var response = client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/actuator/health")).GET().build(), HttpResponse.BodyHandlers.ofString());
             assertThat(response.statusCode()).isEqualTo(200);
             assertThat(response.body()).isEqualTo("{\"status\":\"UP\"}");
+            assertNoWorkflowsOrExecution(context);
             for (String path : List.of("/actuator/env", "/jobs", "/process-api/repository/deployments")) {
                 response = client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).GET().build(), HttpResponse.BodyHandlers.ofString());
                 assertThat(response.statusCode()).isIn(401, 403);
             }
         }
+    }
+
+    private static void assertNoWorkflowsOrExecution(ConfigurableApplicationContext context) {
+        var jdbc = context.getBean(JdbcTemplate.class);
+        for (String table : List.of("workflow_definition", "activity_definition", "workflow_run", "job", "workflow_source_delivery")) {
+            assertThat(jdbc.queryForObject("select count(*) from " + table, Integer.class)).as(table).isZero();
+        }
+        var engine = context.getBean(ProcessEngine.class);
+        assertThat(engine.getRepositoryService().createDeploymentQuery().count()).isZero();
+        assertThat(engine.getRepositoryService().createProcessDefinitionQuery().count()).isZero();
+        assertThat(engine.getRuntimeService().createProcessInstanceQuery().count()).isZero();
+        assertThat(engine.getHistoryService().createHistoricProcessInstanceQuery().count()).isZero();
     }
 }

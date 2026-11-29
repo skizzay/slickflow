@@ -7,8 +7,9 @@ import ai.slickflow.controlplane.webhook.application.port.in.ReceiveWebhook;
 import ai.slickflow.controlplane.webhook.application.port.in.ProcessWebhook;
 import ai.slickflow.controlplane.webhook.application.port.in.SignedWebhook;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.List;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import ai.slickflow.controlplane.execution.domain.ExecutionRun;
@@ -55,8 +56,8 @@ class ApprovedExecutionIntegrationTest {
         url = admin.substring(0, admin.lastIndexOf('/') + 1) + database + "?currentSchema=execution_domain";
         try (var c = DriverManager.getConnection(admin, user, password); var sql = c.createStatement()) { sql.execute("create database " + database); }
         DatabaseMigrator.migrate(new DriverManagerDataSource(url, user, password), DatabaseSchemas.fromJdbcUrl(url, "execution_engine"));
-        try (var resource = getClass().getResourceAsStream("/workflows/approved-story-v1.bpmn20.xml")) {
-            digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(resource.readAllBytes()));
+        try (var setup = startApplication(false)) {
+            digest = WorkflowFixtures.approvedStory(setup).digest();
         }
         plan = new ManualPlan(epic, story, "https://identity.example human", approval, "approved-story", 1, digest);
         restart();
@@ -66,16 +67,24 @@ class ApprovedExecutionIntegrationTest {
     }
     private void restart() {
         if (context != null) context.close();
-        // No live IdP or HTTP endpoint. The explicit fixture actor enters the same approval use case tested over OAuth2 separately.
-        context = new SpringApplicationBuilder(ControlPlaneApplication.class).web(WebApplicationType.NONE)
-                .initializers(application -> application.getBeanFactory().registerSingleton("fixtureManualPlan", plan)).run(
+        context = startApplication(true);
+        jdbc = context.getBean(JdbcTemplate.class);
+    }
+    private ConfigurableApplicationContext startApplication(boolean execution) {
+        var args = new ArrayList<>(List.of(
                 "--spring.datasource.url=" + url, "--spring.datasource.username=" + user, "--spring.datasource.password=" + password,
-                "--slickflow.database.engine-schema=execution_engine", "--slickflow.execution.enabled=true", "--logging.level.root=ERROR",
+                "--slickflow.database.engine-schema=execution_engine", "--logging.level.root=ERROR"));
+        var builder = new SpringApplicationBuilder(ControlPlaneApplication.class).web(WebApplicationType.NONE);
+        if (execution) {
+            // The explicit fixture actor enters the same approval use case tested over OAuth2 separately.
+            builder.initializers(application -> application.getBeanFactory().registerSingleton("fixtureManualPlan", plan));
+            args.addAll(List.of("--slickflow.execution.enabled=true",
                 "--slickflow.execution.inbox.enabled=true", "--slickflow.execution.inbox.repository-id=" + repo,
                 "--slickflow.execution.inbox.installation-id=7", "--slickflow.execution.inbox.issue-id=99",
                 "--slickflow.execution.inbox.poll-interval=PT24H", "--slickflow.github.webhook.enabled=true",
-                "--slickflow.github.webhook.processing-enabled=false", "--slickflow.github.webhook.secret=public-test-fixture-secret");
-        jdbc = context.getBean(JdbcTemplate.class);
+                "--slickflow.github.webhook.processing-enabled=false", "--slickflow.github.webhook.secret=public-test-fixture-secret"));
+        }
+        return builder.run(args.toArray(String[]::new));
     }
     private void approve() {
         // Headless tests construct the fixture use case because OAuth2 auto-configuration is WebFlux-only.

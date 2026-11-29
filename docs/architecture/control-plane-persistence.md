@@ -6,6 +6,23 @@ Tracks [#7](https://github.com/skizzay/slickflow/issues/7), parent
 is adopted. [Documentation PR #26](https://github.com/skizzay/slickflow/pull/26)
 publishes the separate research record and category layout.
 
+## Workflow-free startup
+
+After explicit migration, the default runtime validates the database schemas and
+can initialize Flowable with zero workflow definitions
+([#134](https://github.com/skizzay/slickflow/issues/134)). With execution disabled,
+startup and restart leave workflow and activity registrations, deployed Flowable
+definitions and persisted history as stored. A fresh database has zero registrations,
+deployments, executable definitions, runs, jobs or dispatch checkpoints.
+Optional [webhook ingress](webhook-inbox.md) can still receive and classify signed
+deliveries.
+
+The PostgreSQL integration tests check application registration and Flowable
+deployment and definition counts independently. They also check HTTP health and
+signed receipt/classification across restart, and preservation of retained
+registrations, definitions, a waiting run and its engine history. Verify inventory
+separately from health on an existing database.
+
 ## Selected stack
 
 Java 21, Spring Boot 4.0.9, Flowable OSS 8.0.0, PostgreSQL 17.11. Maven 3.9.9 is
@@ -66,17 +83,15 @@ or permission to retry work. The bootstrap PostgreSQL test verifies both cases.
 
 Starting a workflow and storing its domain correlation must use the same Spring
 transaction. A PostgreSQL-backed rollback test demonstrates both writes roll back
-together. Bootstrap registration is serialized with a transaction-scoped advisory
-lock and deploys the packaged side-effect-free workflow once; content mismatch or
-a missing registered definition fails startup. A version change must use a new
-registry version, never overwrite an existing registered definition.
+together. A version change requires a new registry version to preserve existing
+registered definitions.
 
 The bootstrap has no run-start endpoint, scheduler or worker claim/completion API.
 The opt-in [manual approval command](manual-plan-approval.md) records one configured
-human approval through existing lifecycle guards; it starts no workflow. Its packaged process waits at a receive task and has no
-side effects. The restart test creates a clearly marked approval fixture, deploys
-a second definition, and verifies the original run and stored plan/config/approval
-identity remain unchanged. That is persistence evidence, not authorization enforcement.
+human approval through existing lifecycle guards using a pre-existing workflow
+registration. The restart test explicitly provisions a side-effect-free waiting
+process and a clearly marked approval fixture, deploys a second definition, and verifies
+the original run and stored plan/config/approval identity remain unchanged.
 No job update implicitly marks a story merged. #14 owns guarded domain transitions;
 #9/#15 own lease/fencing/recovery policy, and #8 owns verified inbox ingestion.
 Schema states are a constrained initial vocabulary, not those completed behaviors.
@@ -159,11 +174,15 @@ for required switches and routing settings.
 
 ## Approved execution startup
 
-`slickflow.execution.enabled` defaults to false. When enabled, startup registers
-packaged `approved-story` v1 / `develop-story` v1 and exposes the trusted Java
-`StartApprovedExecution` port (#89). Registration alone starts no process or job.
-Content/contract mismatches still fail startup; restart never overwrites a definition.
-This single-workflow scope does not implement repository-specific selection (#93).
+`slickflow.execution.enabled` defaults to false. The optional legacy backend
+exposes the trusted Java `StartApprovedExecution` port (#89) and requires a
+pre-existing `approved-story` v1 registration. Startup validates the stored
+content hash against the packaged v1 BPMN and checks that its referenced Flowable
+definition exists. It also requires `develop-story` v1 with v1 input and output
+contracts. Missing or incompatible entries fail legacy startup before the
+starter or scheduler can run, with the registry left intact. Tests provision
+these entries explicitly. This backend supports one workflow; repository-specific
+selection remains #93.
 
 `ApprovedExecutionService` joins `PrepareApprovedStory` inside one outer imperative
 transaction, retaining root-to-leaf locks until commit. Preparation verifies current

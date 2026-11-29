@@ -74,7 +74,7 @@ class LifecycleIntegrationTest {
         jdbc.update("insert into repository(id,github_id,full_name) values (?,42,'public/fixture')",repo);
         jdbc.update("insert into epic(id,repository_id,issue_number,state,branch_name,approved_identity) values (?,?,1,'ACTIVE','epic/foundation',cast(? as jsonb))",epic,repo,identity);
         jdbc.update("insert into story(id,epic_id,repository_id,issue_number,state,pull_request_number,expected_pr_head_sha,approved_identity) values (?,?,?,14,'ACTIVE',17,?,cast(? as jsonb))",story,epic,repo,target.headSha(),identity);
-        String definition=jdbc.queryForObject("select definition_id from workflow_definition",String.class);
+        String definition=WorkflowFixtures.bootstrap(context).id();
         processId=context.getBean(ProcessEngine.class).getRuntimeService().startProcessInstanceById(definition).getId();
         jdbc.update("insert into workflow_run(id,story_id,workflow_key,workflow_version,process_definition_id,process_instance_id,plan_revision,configuration_sha256,approval_id,approved_by,approved_at) "
                 +"values (?,?,'bootstrap',1,?,?,?,?,?,'fixture-not-human-authentication',now())",run,story,definition,processId,approval.planRevision(),approval.configurationSha256(),approval.approvalId());

@@ -170,6 +170,15 @@ published only to host loopback. Webhooks, execution, inbox dispatch, manual
 approval and workers are forced off. No public route, database volume or Docker
 socket mount is created. Persistent data stays on the existing database host.
 
+With the workflow-free runtime from
+[#134](https://github.com/skizzay/slickflow/issues/134), an initialized database
+can be healthy with zero application registrations and zero executable Flowable
+definitions. Startup and restart preserve whatever definitions and history are
+already present. Check both inventories independently of health for Goal 1 live
+acceptance. Inventory and preservation planning for retained live data belongs to
+[#137](https://github.com/skizzay/slickflow/issues/137). The optional
+[receipt-only ingress](github-webhooks.md) also works with an empty registry.
+
 Serialize maintenance/deployment through the database admin agent's installed
 `maintenance.py` interface. The administrator reports that it acquires database
 then Pi locks, holds both through migration/startup, and shares them with rotation.
@@ -280,7 +289,9 @@ export SLICKFLOW_RUNTIME_IMAGE SLICKFLOW_MIGRATION_IMAGE
 The unique local PostgreSQL 18.6 project uses synthetic data and temporary secrets.
 It layers the disposable database overrides over both production recipes rather
 than duplicating service definitions. Runtime retains its actual tmpfs, secret
-loading, limits and disabled command switches. Migration retains its actual
+loading, limits and disabled command switches. The fixture checks the application
+registry, Flowable definition inventory, and absence of runs, jobs and dispatch
+checkpoints after startup and after restart. Migration retains its actual
 secret-reading entrypoint and host networking, connecting only to the fixture's
 random host-loopback database port. Separate protected runtime/migration password
 files use the same disposable fixture value; no production credential is used. Compose v2.24.4 or newer is required for the

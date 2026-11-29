@@ -64,8 +64,15 @@ Do not put real credentials in source, command arguments, tracked environment
 files or logs. Local tests need CREATE DATABASE privileges only on a disposable
 PostgreSQL server; they create and remove uniquely named fixture databases.
 
-A failed runtime startup on an empty database is expected: run maintenance first.
-A checksum or registry mismatch stops startup and needs investigation. SlickFlow
+A fresh database needs the standalone migration before runtime startup. Once
+migrated, the default runtime starts and restarts healthy with zero application
+workflow registrations and zero executable Flowable definitions (#134). Execution
+and dispatch default to disabled. Optional signed webhook ingress can still
+store and classify deliveries. Retained definitions and history stay intact
+across startup. The disposable PostgreSQL suite verifies health, both inventories,
+and receipt/classification separately.
+
+A schema validation or migration checksum mismatch stops startup. SlickFlow
 is developing its initial release and maintains one V1 schema. Use a fresh,
 disposable development database when that schema changes; there is no supported
 upgrade path between development revisions. The application never repairs history
@@ -77,12 +84,15 @@ denies guarded transitions until trusted approval/identity/SCM integrations are 
 
 ## Optional approved execution backend
 
-Set `slickflow.execution.enabled: true` in external Spring YAML to register the
-packaged `approved-story` v1 workflow and `develop-story` v1 activity and enable
-the internal approved-start backend. It defaults to false. Registration and
-[manual approval](manual-plan-approval.md) alone start no process or job. There is
-no start HTTP endpoint; trusted Java callers and the optional inbox dispatcher can start
-one approved run atomically with its initial job and durable Flowable wait (#89).
+The internal approved-start backend is for existing registrations and defaults
+to disabled. Enabling `slickflow.execution.enabled` requires an existing
+`approved-story` v1 registration and its Flowable definition, plus the
+`develop-story` v1 activity and v1 input/output contracts. Startup fails if
+these prerequisites are missing or incompatible. Integration tests provision
+them explicitly in disposable databases. With the prerequisites and current
+[manual approval](manual-plan-approval.md), trusted Java callers and the optional
+inbox dispatcher can start one approved run atomically with its initial job and
+durable Flowable wait (#89).
 Repository-specific workflow selection is not implemented (#93). PostgreSQL tests
 verify guarded startup, replay/restart, competing starts and engine/domain rollback;
 see [persistence](../architecture/control-plane-persistence.md#approved-execution-startup).
@@ -90,7 +100,8 @@ see [persistence](../architecture/control-plane-persistence.md#approved-executio
 
 ## Optional approved event dispatch
 
-For one configured test story, set the following in an external Spring YAML file
+With the prior registrations described above, set the following for one configured
+test story in an external Spring YAML file
 alongside your existing [manual approval](manual-plan-approval.md) settings and
 [webhook ingress](github-webhooks.md) secret. Replace the illustrative identifiers
 with the already provisioned local repository and exact GitHub installation/issue

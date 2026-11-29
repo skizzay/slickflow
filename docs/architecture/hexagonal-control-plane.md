@@ -10,8 +10,8 @@ Business rules and use cases depend on Java and core contracts. They have no
 Spring annotations, HTTP status codes, Reactor types, SQL, Jackson types or
 scheduler dependencies. Framework configuration creates concrete adapters and
 injects them into the use case. Existing application entry, schema/migration setup
-and packaged workflow initialization remain infrastructure at the control-plane
-composition boundary.
+and optional validation of retained workflow registrations remain infrastructure
+at the control-plane composition boundary.
 
 The arrows below show source-code dependencies, not execution order:
 

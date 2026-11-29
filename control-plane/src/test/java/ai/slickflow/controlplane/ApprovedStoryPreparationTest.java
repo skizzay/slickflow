@@ -58,9 +58,9 @@ class ApprovedStoryPreparationTest {
         jdbc.update("insert into repository(id,github_id,full_name) values (?,42,'public/preparation-fixture')", repo);
         jdbc.update("insert into epic(id,repository_id,issue_number) values (?,?,1)", epic, repo);
         jdbc.update("insert into story(id,epic_id,repository_id,issue_number) values (?,?,?,2)", story, epic, repo);
+        var definition = WorkflowFixtures.bootstrap(context);
         var pin = new ApprovalIdentity(UUID.randomUUID(), "fixture-plan", "b".repeat(64));
-        plan = new ManualPlan(epic, story, "fixture-authenticated-human", pin, "bootstrap", 1,
-                jdbc.queryForObject("select content_sha256 from workflow_definition", String.class));
+        plan = new ManualPlan(epic, story, "fixture-authenticated-human", pin, "bootstrap", 1, definition.digest());
         // Explicit trusted fixture; the separate HTTP suite verifies OAuth2 authentication.
         manual = new ManualApprovalService(plan, new JdbcLifecycleRepository(jdbc),
                 new SpringLifecycleTransactions(context.getBean(PlatformTransactionManager.class)), new JdbcManualApprovalStore(jdbc), Clock.systemUTC());
