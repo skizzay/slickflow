@@ -32,7 +32,8 @@ The [workflow-free runtime](../architecture/control-plane-persistence.md#workflo
 supports normal startup and restart with zero registered workflows and preserves
 retained data and history. Goal 1 live acceptance still requires verification
 of both the application registry and the Flowable definition inventory alongside
-service health. Review retained live data and its preservation under #137.
+service health. See the [live inventory and preservation decision](control-plane-deployment.md#goal-1-workflow-inventory-and-preservation)
+for #137 and the separate rollout gates.
 
 ### Goal 1 delivery breakdown
 

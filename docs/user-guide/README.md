@@ -16,7 +16,7 @@ Planned topics: installation, connecting a repository, approving work, following
 
 - [Control-plane packaging](control-plane-packaging.md) — matching non-root Java 21 runtime/migration images, immutable source identity and disposable PostgreSQL 18.6 smoke verification (#110).
 
-- [Private control-plane hosting](control-plane-hosting.md) — dedicated shared-database roles, migrator-owned schemas/runtime grants, read-only secret-file ownership checks, LDAP/OpenBao credentials, separate Pi runtime/database-server migration hosting and production-recipe isolated recovery checks (#111); admin-reported runtime startup/grants verified; further update/recovery acceptance pending.
+- [Private control-plane hosting](control-plane-hosting.md) — dedicated shared-database roles, migrator-owned schemas/runtime grants, read-only secret-file ownership checks, LDAP/OpenBao credentials, separate Pi runtime/database-server migration hosting and production-recipe isolated recovery checks (#111), and read-only workflow inventory (#137); admin-reported runtime startup/grants verified; further update/recovery acceptance pending.
 
 - [Control-plane CI and publication](control-plane-ci.md) — native verification for main and Epic PRs, stable job check names, and main-only GHCR publication with digest/run provenance (#112, #135) Read-only verification binds reviewed main integration, current native publication and immutable image pairs (#136).
 - [SlickFlow main branch protection](main-branch-protection.md) — required PRs and native checks, human merge approval, policy readback, and emergency restoration (#142).

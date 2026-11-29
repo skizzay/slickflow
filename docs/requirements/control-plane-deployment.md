@@ -276,17 +276,63 @@ backend outcome must not be replaced by a fabricated Actions success. Obsolete
 queued attempt 3 was cancelled without another runner or migration. Initial-release
 approval is closed and cannot authorize updates to initialized state.
 
-The owner selected `webhooks.slickflow.ai` for #114. Public routing, rate limiting,
-receipt secret delivery and the preserving receipt-only runtime transition are
-not yet configured/verified. Keep execution and workers disabled; do not bypass
-the current closed-ingress/disabled-webhook policy with ad hoc host edits. Review
-that transition through the existing admin/operator and release/identity gates.
-Backup remains deferred under [#123](https://github.com/skizzay/slickflow/issues/123).
+On November 24, 2026, the operator reported approved HTTPS receipt-only ingress
+active with the same runtime artifact and reviewed overlay configuration revision
+[`93449239`](https://github.com/skizzay/slickflow/commit/93449239b4f5b5a4d7f3da43f6232d38a061f319).
+A real, signed GitHub issue delivery reached the inbox and was durably classified as
+`ISSUE`. The owner accepted that result as the receipt MVP. Reception and
+classification were enabled. Execution, approved-event dispatch, manual approval
+and workers were disabled. Public health remained unexposed. Backup remains
+owner-deferred under [#123](https://github.com/skizzay/slickflow/issues/123).
+Deduplication, pending-work restart, broader maintenance and credential
+rotation/reconnect, host reboot and recovery acceptance remain unverified.
 
-The application-side #114 [receipt-only overlay](../user-guide/github-webhooks.md#hosted-receipt-only-configuration-114)
-provides opt-in runtime configuration and disposable signed-delivery checks after
-#113 integration through PR #125. It retains loopback binding, separate signing
-and database secrets, and disabled execution/approval/workers. This configuration
-does not provision the selected hostname or satisfy public TLS, rate-limit,
-origin-security or preserving host-policy acceptance; keep ingress closed until
-those are reviewed and verified. Public health is not selected for #114.
+The [receipt-only overlay](../user-guide/github-webhooks.md#hosted-receipt-only-configuration-114)
+defines the reviewed runtime configuration and disposable checks. Preserve the
+existing receipt route and accepted data through the admin/operator boundary.
+
+## Goal 1 workflow inventory and preservation
+
+[Story #137](https://github.com/skizzay/slickflow/issues/137) requires the operator
+to read back the initialized deployment before any transition. The November 24
+report observed zero jobs, domain runs and dispatch checkpoints, and verified
+schema/history and grants. It did not enumerate domain registrations or engine
+definitions, current process instances or engine history. Those observations are
+historical, administrator-reported, and not independently reproduced. Fresh
+running identity and complete count evidence are pending.
+
+The source of the reported runtime artifact registers a packaged bootstrap
+workflow at startup. The newer [workflow-free startup](../architecture/control-plane-persistence.md#workflow-free-startup)
+preserves registrations and definitions that already exist. The reported deployed
+source and the reviewed workflow-free change use identical V1 migration bytes and
+the same Flowable version. The operator must still verify the live schema, stored
+checksum, engine history identity and the final candidate's compatibility.
+[Read-only inventory](../user-guide/control-plane-hosting.md#read-only-workflow-inventory)
+describes the scope and evidence to capture.
+
+The inventory determines the preserving transition.
+
+- With zero domain workflow registrations and zero deployed engine definitions,
+  reuse the initialized database if the candidate is compatible. Reconcile any
+  remaining deployments, runs, history, or missing-definition correlations with
+  the owner before rollout. Preserve the inbox, stored history, ownership, grants
+  and unrelated tenants.
+- With only unused packaged registrations or deployments, the owner can review
+  narrowly scoped removal of the exact unused records. Verify that no runtime
+  instances, pinned approvals, domain runs, or retained engine history depend on
+  them. Recheck the approved scope during coordinated maintenance. The old
+  bootstrap-enabled runtime could re-create the registration on restart, so
+  exclude it from the restart and rollback options after any approved removal.
+- With dependent runs, approvals, definitions or history, retain their identities
+  and correlations. The owner must approve a reviewed reconciliation or retention
+  and isolation plan that preserves these records and the receipt service, or
+  revise the zero-registration outcome. An incompatible schema, unknown counts,
+  or unexplained correlation gaps hold the transition for review. Suspension
+  leaves a definition deployed and counted.
+
+The inventory is read-only. [#138](https://github.com/skizzay/slickflow/issues/138)
+defines authorization and preservation controls. Before the
+[#140 rollout](https://github.com/skizzay/slickflow/issues/140), the owner approves
+the exact compatible main release and any state transition. The operator then
+uses coordinated maintenance and verifies the running state independently.
+Backup deferral and the receipt MVP stay in effect.

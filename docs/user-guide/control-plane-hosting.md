@@ -25,10 +25,42 @@ real-runtime rotation/reconnect and host-reboot acceptance remain pending. An in
 endpoints, source addresses, secret references and operator commands stay in the
 owner-controlled administrator inventory, not this public guide.
 
-Database maintenance requests go through the existing database admin agent.
-Public ingress and execution remain disabled. The optional [receipt-only webhook overlay](github-webhooks.md#hosted-receipt-only-configuration-114) requires a separately reviewed preserving configuration transition; it does not authorize public exposure. A bounded configuration PR can be reviewed and merged without claiming #111
-operational completion. Keep #111 open until its remaining application/recovery
-acceptance is verified; the deployment pipeline is #113.
+Database maintenance requests go through the existing database admin agent. The
+current [receipt-only deployment record](../requirements/control-plane-deployment.md#current-deployment-and-ingress-boundary)
+describes the approved ingress configuration and the remaining operational evidence.
+Execution remains disabled. Any change to ingress or runtime requires separate
+approval through the preserving configuration and release process.
+
+## Read-only workflow inventory
+
+The operator verifies that the private libpq service selects the dedicated
+SlickFlow database with the hosted `slickflow` and `flowable` schemas. Use the
+existing authorized read access on the database host. Run
+[scripts/inventory-workflow-state.sql](../../scripts/inventory-workflow-state.sql)
+with psql's file option. Pass `-X` to skip startup scripts and set
+`ON_ERROR_STOP=1` with psql's variable option. The file takes one read-only
+repeatable-read snapshot with lock and statement timeouts. Use a successful
+result as a whole. Missing relations, denied access or timeouts leave inventory
+unknown. Verify that the domain and engine schemas match the reviewed target
+before interpreting the result.
+
+Read workflow and activity registrations, all deployed definitions including
+suspended ones, current process instances, and stored domain runs and engine
+history separately. One process instance can have multiple execution rows.
+Historic process-instance records can include unfinished instances. The report
+includes missing-definition correlations and an unrecognized definition state
+count. Check the configured history level and retention with the operator before
+interpreting an empty history table.
+
+Compare the PostgreSQL version, stored Flyway V1 checksum, and Flowable schema
+version against the exact reviewed candidate. Missing version or checksum
+values leave compatibility unknown. A match still requires the operator's
+existing ownership/grants and schema validation checks. Pair these counts with
+the observed running source, immutable architecture-specific digest, approved
+configuration identity, feature switch states and status-only health. Share
+only sanitized identities and aggregates. The
+[preservation decision](../requirements/control-plane-deployment.md#goal-1-workflow-inventory-and-preservation)
+sets the review and approval gates for any later rollout.
 
 ## Release candidate evidence
 
