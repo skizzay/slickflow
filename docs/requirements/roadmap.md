@@ -47,14 +47,19 @@ acceptance/dependencies remain in those issues and their native parent links.
 CI/check coverage #135 precedes main protection #142; release verification #136
 consumes the agreed protection and reviewed-integration evidence. Main protection
 must be active and verified before release-candidate integration and #139's first
-eligible main release. The actual policy and repository-setting authorization are
-separate from this plan; current protection is not implied by an issue or guide.
+eligible main release. Repository-setting authorization and verified readback
+are separate from this plan.
 
-[#148](https://github.com/skizzay/slickflow/issues/148) moves
-image publication and verification to the existing private Forgejo registry.
-It follows #135 and #136 and precedes deployment authorization (#138) and the
-first main release (#139). Its registry access checks do not authorize live
-rollout (#140).
+[#148](https://github.com/skizzay/slickflow/issues/148) integrates the
+private Forgejo publication and verification path after #135 and #136. Its
+pre-merge checks cover registry readiness, including authorized disposable
+publisher and consumer operations. #138 then prepares and tests the deployment
+authorization and exact-main enrollment contract. After reviewed integration
+into main, #139 verifies the live GitHub OIDC exchange and first eligible
+main publication. #140 consumes the exact approved release and preservation
+plan. The operator rotation procedure is verified for the first Epic.
+[Automated rotation #151](https://github.com/skizzay/slickflow/issues/151) is
+outside the Epic's dependencies.
 
 Reviewed implementation lands through story → epic → main. Then a verified main
 release is published and separately authorized for deployment. Keep the Epic open
