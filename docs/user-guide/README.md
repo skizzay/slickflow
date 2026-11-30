@@ -16,8 +16,8 @@ Planned topics: installation, connecting a repository, approving work, following
 
 - [Control-plane packaging](control-plane-packaging.md) — matching non-root Java 21 runtime/migration images, immutable source identity and disposable PostgreSQL 18.6 smoke verification (#110).
 
-- [Private control-plane hosting](control-plane-hosting.md) — dedicated shared-database roles and runtime grants, protected LDAP/OpenBao credentials, exact private registry pulls and preflight (#148), read-only workflow inventory (#137), separate runtime and migration hosts, and isolated recovery checks (#111).
+- [Private control-plane hosting](control-plane-hosting.md) — dedicated shared-database roles and runtime grants, protected LDAP/OpenBao credentials, exact private registry pulls and preflight (#148), read-only workflow inventory (#137), bounded preserving transition (#138), separate runtime and migration hosts, and isolated recovery checks (#111).
 
 - [Control-plane CI and publication](control-plane-ci.md) — native verification for main and Epic PRs, stable job check names, and main-only Forgejo publication with the OpenBao publisher exchange, private registry binding and digest/run provenance (#112, #135, #148). Read-only verification binds reviewed main integration and the current immutable native image pairs (#136).
 - [SlickFlow main branch protection](main-branch-protection.md) — required PRs and native checks, human merge approval, policy readback, and emergency restoration (#142).
-- [Protected control-plane maintenance](protected-runner-probe.md) — protected probe/approved-release dispatch, pre-Bash startup-hook removal, exact identity enrollment, readiness and recovery gates (#113); backend deployment reported complete, Actions cancellation and remaining acceptance distinguished.
+- [Protected control-plane maintenance](protected-runner-probe.md) — protected probe/approved-release dispatch, pre-Bash startup-hook removal, exact-main workflow enrollment, initialized-release authorization and failure reconciliation (#138).

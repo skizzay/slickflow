@@ -279,12 +279,32 @@ other [protected maintenance gates](../user-guide/protected-runner-probe.md#enro
 Hold the operation if required evidence or access is unavailable, or if the
 configuration, registry binding or manifest digests differ.
 
-Prepare and test #138's authorization contract against trusted and rejected
-release inputs before Epic integration. Confirm final deployment workflow
-enrollment against the exact reviewed main revision before using the protected
-deployment path. Preserve the existing deployment and historical package
-access. Obtain owner approval for the concrete #139 release and the separate
-preserving deployment before #140 live rollout.
+The [#138 policy validator](../../scripts/authorize_control_plane_deployment.py)
+checks version 3 policy bytes pinned by an independently stored, current
+and unrevoked owner approval. The policy binds the version 2 candidate digest,
+reviewed integration receipt digest, source and configuration revisions, publication
+run and attempt, registry and artifact identities, deployment workflow revision
+and bytes, exact recipes and receipt overlay, private rendered configuration,
+previous registration and observed runtime, and the exact bootstrap plan. The
+validator reruns release selection, reads the checked-in recipes at the approved
+configuration revision, compares the active enrolled workflow bytes and main
+revision, and checks the authenticated deployment run and attempt against GitHub.
+The first transition uses the same reviewed main commit for the artifact source
+and workflow enrollment. The broker independently requires owner approval and
+admission for execution.
+
+The broker also verifies both consumer pulls, compatible initialized database,
+closed ingress, existing registration and fenced previous runtime. Host readiness
+must be observed within one minute of final authorization under the deployment
+and rotation locks. The policy records the owner-deferred backup status under
+[#123](https://github.com/skizzay/slickflow/issues/123). Closed first-release
+approval and its empty-source exception are ineligible.
+
+Application tests exercise trusted and rejected fixtures. The administrator
+must still review and fixture-test the private broker adaptation and verify exact
+merged workflow enrollment before dispatch. Preserve the existing deployment and
+historical package access. Obtain owner approval for the concrete #139 release
+and the separate preserving deployment before #140 live rollout.
 
 ## Corrected release after failed execution
 
@@ -366,25 +386,25 @@ or compatibility evidence is missing or unexpected.
    deployment. Verify zero dependent runtime instances, manual approvals,
    stored runs and retained engine history. Confirm history settings and
    retention so the zero historic count can be interpreted correctly.
-2. Use the supported non-cascading Flowable deployment operation and the existing
-   shared transaction boundary for the exact domain/engine removal. Test rollback
-   and interrupted-operation reconciliation on disposable PostgreSQL before live
-   use. Do not delete engine internals directly or broaden the approved scope.
-   Stop/fence the old runtime and other writers during the coordinated operation
-   so they cannot reseed the registration. Bind that exact scope, the compatible main release and the expected prior
-   runtime/configuration to a separate owner approval. Under coordinated
-   maintenance, recheck the bindings and references before the authorized
-   operation. Preserve the inbox with its receipt/classification evidence,
-   all other data, ownership, grants and unrelated tenants. Reconcile any
-   mismatch or partial failure before resuming service. The old runtime
-   would seed the bootstrap workflow on restart, so exclude it from the
-   restart and rollback options after removal.
+2. Use the [bounded bootstrap removal](../user-guide/control-plane-hosting.md#preserving-transition-to-a-workflow-free-service)
+   under the active broker locks with ingress closed and the old runtime and all
+   writers fenced. Bind the exact plan, compatible main release and expected prior
+   runtime/configuration to separate owner approval. Verify the exact original
+   state and preservation fingerprint, and retain that readback in the durable
+   broker operation record. The one-shot operation rechecks these inputs under
+   database table locks and removes the scoped deployment and registration using
+   non-cascading Flowable deletion and one transaction. Preserve the inbox,
+   all other data, ownership, grants and unrelated tenants. An interrupted
+   operation requires a matching original or target readback against the
+   recorded preservation evidence. Keep the old runtime fenced after removal
+   because it would reseed the workflow.
 3. Verify the deployed artifact and receipt-only configuration, owner-approved
    preservation evidence and health. Check zero domain workflow registrations
    and zero deployed engine definitions after startup and restart.
 
 The inventory is read-only. [#138](https://github.com/skizzay/slickflow/issues/138)
-defines authorization and preservation controls. The operator applies the
+provides application authorization and preservation controls with disposable
+PostgreSQL and provider fixtures. The operator applies the
 specific owner-approved plan through the
 [#140 rollout](https://github.com/skizzay/slickflow/issues/140) and independently
 verifies the running state. Backup deferral and the receipt MVP stay in effect.

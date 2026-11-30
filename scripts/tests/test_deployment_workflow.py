@@ -85,6 +85,16 @@ class DeploymentWorkflowTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             workflow_script('run: |\n  echo one\nrun: |\n  echo two\n')
 
+    def test_maintenance_admits_only_exact_main_manual_dispatch(self):
+        source = WORKFLOW.read_text()
+        conditions = re.findall(r"^    if: >-\n((?:^      .*\n)+)", source, re.MULTILINE)
+        self.assertEqual(len(conditions), 1)
+        self.assertEqual(" ".join(conditions[0].split()), (
+            "github.repository == 'skizzay/slickflow' && "
+            "github.event_name == 'workflow_dispatch' && "
+            "github.ref == 'refs/heads/main'"
+        ))
+
     def test_probe_preserves_existing_fixed_command(self):
         result = self.invoke('probe')
         self.assertEqual(result.returncode, 0, result.stderr)
