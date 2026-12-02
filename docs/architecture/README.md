@@ -2,13 +2,13 @@
 
 System structure, component boundaries, contracts and design decisions belong here.
 
-- [Architecture overview](overview.md)
+- [Architecture overview](overview.md) — control/execution boundaries; default epic/story branches return to their bases, with explicitly instructed release-staging exceptions.
 
 The intended stack is Java/Spring Boot with PostgreSQL and a separate Java worker controller. The [decision spike #18](https://github.com/skizzay/slickflow/issues/18) established bounded Flowable feasibility; production implementation and GitHub integration remain unverified.
 
 - [Flowable decision record](decisions/0002-flowable-spike-in-progress.md) — accepted bounded feasibility result; GitHub integration remains follow-up work.
 
-- [Control-plane persistence bootstrap](control-plane-persistence.md) — implemented schema ownership, execution intent persistence, atomic approved startup (#89), indexed classified source-delivery claims/checkpoints (#103) and opt-in single-story inbox dispatch (#84), migration executable, run/approval uniqueness (#86) and WebFlux boundary for #7.
+- [Control-plane persistence bootstrap](control-plane-persistence.md) — workflow-free startup and retained history (#134), hosted workflow inventory (#137), bounded transactional bootstrap removal (#138), schema ownership, execution intent persistence, atomic approved startup (#89), indexed classified source-delivery claims/checkpoints (#103) and opt-in single-story inbox dispatch (#84), migration executable, run/approval uniqueness (#86) and WebFlux boundary for #7.
 
 - [Verified webhook inbox](webhook-inbox.md) — HMAC ingress, metadata retention and asynchronous classification for #8; optional receipt-only hosting boundary for #114.
 
@@ -31,4 +31,4 @@ The intended stack is Java/Spring Boot with PostgreSQL and a separate Java worke
 
 - [Private hosting and recovery](../user-guide/control-plane-hosting.md) — scoped DDL/DML identities, migrator-owned schemas and post-migration grants, remote persistence and restart/backup boundaries (#111).
 
-- [Control-plane CI and publication](../user-guide/control-plane-ci.md) — native PostgreSQL/image verification, trusted-source GHCR publication and digest/run traceability (#112).
+- [Control-plane CI and publication](../user-guide/control-plane-ci.md) — native PostgreSQL/image verification, the independent source guard for main-only publication, the OpenBao publisher exchange, and shared Forgejo registry binding for release verification and hosting (#112, #135, #148).

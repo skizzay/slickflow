@@ -8,9 +8,10 @@ Use a fresh disposable development database after this V1 schema change; the
 pre-release schema has no upgrade path. Follow the
 [local setup guide](local-control-plane.md) to migrate before runtime startup.
 Provision the repository, epic and story records through trusted setup; no public
-provisioning endpoint is added. Both epic and story begin DRAFT. Choose the
-workflow key/version and content SHA-256 from its trusted registry entry, and
-review the plan/configuration snapshot out of band.
+provisioning endpoint is added. Both epic and story begin DRAFT. This command
+requires a pre-existing workflow registration because runtime startup leaves the
+registry as stored. Choose the workflow key/version and content SHA-256 from
+its trusted registry entry, and review the plan/configuration snapshot out of band.
 
 Configure Spring Boot's standard OAuth2 resource-server issuer, audiences and
 optional JWKS URI as described in the [worker OAuth2 guide](worker-authentication.md).

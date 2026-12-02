@@ -34,8 +34,10 @@ Two images are produced: `slickflow-runtime:COMMIT-ARCH` and
 `slickflow-migration:COMMIT-ARCH`. Both carry the same full commit in
 `org.opencontainers.image.revision`. The script prints immutable local image IDs,
 platforms and source revisions. Tags are convenient mutable names; select content
-IDs for execution. Registry manifest digests and publication follow the [CI guide](control-plane-ci.md)
-under #112; local packaging alone does not publish.
+IDs for execution. [CI publication](control-plane-ci.md) produces registry
+manifest digests only after native verification on an eligible push or manual
+dispatch of exact main. The [release contract](../requirements/branching-and-versioning.md#goal-1-release-contract-133)
+defines the additional evidence required to use those digests in production.
 The source commit timestamp fixes Maven archive timestamps. Builds are repeatable
 from committed source and pinned inputs; bit-identical images across builder
 versions are not guaranteed. There are no automatic dependency upgrades.
@@ -45,6 +47,19 @@ Final JRE images follow the requested target platform. ARM64 build success alone
 does not verify ARM64 execution: run smoke checks on an ARM64 host or a separately
 configured emulator before deploying to the Pi. No emulator is installed by these
 scripts. Packaging skips tests; run regression and smoke checks separately.
+
+## Release candidate images
+
+Use the runtime and migration references from the same verified run and attempt.
+The [release candidate verifier](control-plane-ci.md#verify-a-release-candidate)
+resolves each single-platform manifest digest at its approved Forgejo role
+repository. It checks the manifest bytes and the image configuration for the
+matching Linux architecture, repository source label and full source revision.
+Both native pairs come from the same current publication attempt. For staging,
+combine the binding and digests through the private
+[hosting procedure](control-plane-hosting.md#release-candidate-evidence).
+Floating tags and local image IDs are for local work and are ineligible as
+release identities.
 
 ## Disposable PostgreSQL smoke check
 

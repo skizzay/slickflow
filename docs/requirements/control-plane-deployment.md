@@ -40,7 +40,7 @@ publishing its sensitive details.
 | Persistence | Dedicated SlickFlow database on the selected remote PostgreSQL service | Admin reports private access restrictions verified; SlickFlow backup coverage and application persistence acceptance pending |
 | Access | Existing administration plus restricted cross-host maintenance interface | Admin reports SlickFlow-specific TLS/LDAP/source restrictions and positive/negative tests passed |
 | Packaging | Docker Compose runtime on Pi; reuse remote database | Pi Docker/Compose deployments previously verified; admin reports native runtime deployed; host-restart acceptance pending |
-| Registry | GHCR with commit-linked immutable digests | Native publication and selected anonymous digest access verified; image-retention policy pending |
+| Registry | Existing private Forgejo registry on the Pi with commit-linked immutable digests | SlickFlow OpenBao credential custody and operator PAT rotation verified. Registry readiness, including publisher and consumer access and capacity, remains under [#148](https://github.com/skizzay/slickflow/issues/148). The live exact-main credential exchange and first publication are verified under #139. |
 | Ingress | Existing Cloudflare Tunnel public ingress; proposed route through Pi Caddy to runtime | Pi Caddy currently serves legacy loopback compatibility routes; SlickFlow public route, origin security, TLS ownership and rate limiting unprovisioned/unverified |
 | DNS | Dedicated local SlickFlow service record resolves to Pi | Owner inventory only; this does not establish public DNS or ingress |
 | Secrets | Existing OpenBao 2.7.2 available on database host | Admin reports SlickFlow policies, restricted machine access, separate consumer delivery and automated rotation/recovery verified |
@@ -142,9 +142,10 @@ status-only health. Explicitly keep `slickflow.execution.enabled`,
 OAuth provider or autonomous merge is required. See the
 [inbox architecture](../architecture/webhook-inbox.md) for implemented behavior.
 
-Publish matching runtime and migration executables from the same tested commit,
-with artifact digests and pipeline-run provenance. Verify with real PostgreSQL
-before publication; select the target image platform only after inventory.
+Publish matching runtime and migration images from the same tested main commit
+to the approved private Forgejo namespace. Record the binding hash, native
+manifest digests and pipeline-run provenance. Verify with real PostgreSQL
+before publication and confirm the target image platform by host inventory.
 Deploy only the approved source commit/artifacts, never a floating tag. Limit
 initial operation to one runtime on the Pi and one dedicated remote database. The provisional
 runtime memory budget above is approved; approve remaining CPU, migration-memory,
@@ -244,13 +245,68 @@ interface rather than one-host locking. Admin reports runtime startup/grants
 verified; compatible update/recovery and host-restart evidence remain pending. Administrator-reported
 account/coordination evidence is distinct from application validation.
 
-## CI implementation boundary (#112)
+## CI implementation boundary
 
 The [CI guide](../user-guide/control-plane-ci.md) defines native PR verification
-and trusted-branch GHCR publication with commit/digest/run records. Publication
-requires both architecture checks; PRs cannot receive publication credentials.
-First successful trusted publication remains acceptance evidence to collect after
-workflow integration. This configuration does not deploy to either host.
+and main-only Forgejo publication with registry binding, commit, manifest
+digest and run records (#112, #135, #148). Publication requires both architecture
+checks and a trusted exact-main event. PR checks use read-only GitHub permissions
+and receive no registry access. The first-party OpenBao adapter retrieves the
+exact publisher secret after native smoke checks and confirms token
+self-revocation before publication. Before #148 merges into the Epic, verify
+the reviewed route and OpenBao policy configuration and authorized
+[registry readiness checks](../user-guide/control-plane-ci.md#registry-readiness-and-first-main-publication),
+including a disposable publisher push, digest inspection and pull and each
+consumer's private pull. The administrator verified
+[operator PAT rotation](../user-guide/control-plane-ci.md#forgejo-pat-rotation).
+Automated Forgejo PAT rotation is deferred to
+[#151](https://github.com/skizzay/slickflow/issues/151). Under #139, verify
+the exact-main GitHub OIDC exchange and first eligible main publication
+after reviewed main integration.
+
+## Forgejo deployment authorization
+
+[#138](https://github.com/skizzay/slickflow/issues/138) consumes the approved
+registry binding and the version 2 candidate record from
+[release verification](../user-guide/control-plane-ci.md#verify-a-release-candidate).
+The private authorization binds the registry hash, exact resolved ARM64 runtime
+and amd64 migration references, native platform and role, reviewed main source,
+verified publication run and attempt, and approved deployment configuration.
+Keep the two private consumer identities separate from the publisher and provide
+pull access through the administrator-managed OpenBao path. Before you authorize
+deployment, record matching host preflights, verified consumer pulls and the
+other [protected maintenance gates](../user-guide/protected-runner-probe.md#enrollment-and-release-approval).
+Hold the operation if required evidence or access is unavailable, or if the
+configuration, registry binding or manifest digests differ.
+
+The [#138 policy validator](../../scripts/authorize_control_plane_deployment.py)
+checks version 3 policy bytes pinned by an independently stored, current
+and unrevoked owner approval. The policy binds the version 2 candidate digest,
+reviewed integration receipt digest, source and configuration revisions, publication
+run and attempt, registry and artifact identities, deployment workflow revision
+and bytes, exact recipes and receipt overlay, private rendered configuration,
+previous registration and observed runtime, and the exact bootstrap plan. The
+validator reruns release selection, reads the checked-in recipes at the approved
+configuration revision, compares the active enrolled workflow bytes and main
+revision, and checks the authenticated deployment run and attempt against GitHub.
+The first transition uses the same reviewed main commit for the artifact source
+and workflow enrollment. The broker independently requires owner approval and
+admission for execution.
+
+The broker also verifies both consumer pulls, compatible initialized database,
+closed ingress, existing registration and fenced previous runtime. Host readiness
+must be observed within one minute of final authorization under the deployment
+and rotation locks. The policy records the owner-deferred backup status under
+[#123](https://github.com/skizzay/slickflow/issues/123). Closed first-release
+approval and its empty-source exception are ineligible.
+
+Application tests exercise trusted and rejected fixtures. The administrator
+reported acceptance of the composed broker/authorization/locked-worker path and
+the actual local migration image on disposable PostgreSQL. Production installation,
+real provider readiness and exact merged workflow enrollment remain pending before
+dispatch. Preserve the existing deployment and
+historical package access. Obtain owner approval for the concrete #139 release
+and the separate preserving deployment before #140 live rollout.
 
 ## Corrected release after failed execution
 
@@ -276,17 +332,81 @@ backend outcome must not be replaced by a fabricated Actions success. Obsolete
 queued attempt 3 was cancelled without another runner or migration. Initial-release
 approval is closed and cannot authorize updates to initialized state.
 
-The owner selected `webhooks.slickflow.ai` for #114. Public routing, rate limiting,
-receipt secret delivery and the preserving receipt-only runtime transition are
-not yet configured/verified. Keep execution and workers disabled; do not bypass
-the current closed-ingress/disabled-webhook policy with ad hoc host edits. Review
-that transition through the existing admin/operator and release/identity gates.
-Backup remains deferred under [#123](https://github.com/skizzay/slickflow/issues/123).
+On November 24, 2026, the operator reported approved HTTPS receipt-only ingress
+active with the same runtime artifact and reviewed overlay configuration revision
+[`93449239`](https://github.com/skizzay/slickflow/commit/93449239b4f5b5a4d7f3da43f6232d38a061f319).
+A real, signed GitHub issue delivery reached the inbox and was durably classified as
+`ISSUE`. The owner accepted that result as the receipt MVP. Reception and
+classification were enabled. Execution, approved-event dispatch, manual approval
+and workers were disabled. Public health remained unexposed. Backup remains
+owner-deferred under [#123](https://github.com/skizzay/slickflow/issues/123).
+Deduplication, pending-work restart, broader maintenance and credential
+rotation/reconnect, host reboot and recovery acceptance remain unverified.
 
-The application-side #114 [receipt-only overlay](../user-guide/github-webhooks.md#hosted-receipt-only-configuration-114)
-provides opt-in runtime configuration and disposable signed-delivery checks after
-#113 integration through PR #125. It retains loopback binding, separate signing
-and database secrets, and disabled execution/approval/workers. This configuration
-does not provision the selected hostname or satisfy public TLS, rate-limit,
-origin-security or preserving host-policy acceptance; keep ingress closed until
-those are reviewed and verified. Public health is not selected for #114.
+The [receipt-only overlay](../user-guide/github-webhooks.md#hosted-receipt-only-configuration-114)
+defines the reviewed runtime configuration and disposable checks. Preserve the
+existing receipt route and accepted data through the admin/operator boundary.
+
+## Goal 1 workflow inventory and preservation
+
+[Story #137](https://github.com/skizzay/slickflow/issues/137) supplies the tested
+read-only inventory and preserving transition plan. The owner provided an initial
+query export; SlickFlow subsequently verified the deployed bootstrap resource and
+its stored references directly through the existing database connection. The
+registration and deployed resource match the packaged bootstrap source. No other
+definitions or resources share its deployment, and the inspected domain and engine
+tables contain no dependent work. Operational identities, hashes, counts and the
+exact removal scope remain in the owner-controlled evidence and approval record.
+
+A disposable run of the packaged migrator reproduced the stored V1 and engine
+schema identities. Matching identities do not replace the final release's live
+schema/grant validation, expected prior runtime/configuration binding or fresh
+reference checks. The history-level property was not present; the readback proves
+absence of stored history, not that execution never occurred or a particular
+history configuration was active.
+
+The owner approved the exact bootstrap removal plan for implementation on
+November 29, 2026. This approval does not authorize a production deletion, release,
+PR merge or deployment. The exact eligible main release/configuration and
+maintenance operation require separate approval through #138/#140.
+[Read-only inventory](../user-guide/control-plane-hosting.md#read-only-workflow-inventory)
+describes that capture.
+
+The source of the previously reported runtime registers a packaged bootstrap
+workflow at startup. The direct identity and resource checks confirmed that source behavior.
+The [workflow-free startup](../architecture/control-plane-persistence.md#workflow-free-startup)
+preserves stored registrations and definitions, so changing the runtime alone
+would leave the observed workflow registered. The approved preserving transition
+uses the existing database and removes only the unused bootstrap registration
+and its matching engine deployment if the identity and reference checks confirm
+that scope. Hold the transition for review if identity, dependency,
+or compatibility evidence is missing or unexpected.
+
+1. Before execution, privately recheck the sole domain registration and Flowable definition and
+   deployment to the known packaged bootstrap version and resource. Check that
+   no other definitions or resources that need preservation share the
+   deployment. Verify zero dependent runtime instances, manual approvals,
+   stored runs and retained engine history. Confirm history settings and
+   retention so the zero historic count can be interpreted correctly.
+2. Use the [bounded bootstrap removal](../user-guide/control-plane-hosting.md#preserving-transition-to-a-workflow-free-service)
+   under the active broker locks with ingress closed and the old runtime and all
+   writers fenced. Bind the exact plan, compatible main release and expected prior
+   runtime/configuration to separate owner approval. Verify the exact original
+   state and preservation fingerprint, and retain that readback in the durable
+   broker operation record. The one-shot operation rechecks these inputs under
+   database table locks and removes the scoped deployment and registration using
+   non-cascading Flowable deletion and one transaction. Preserve the inbox,
+   all other data, ownership, grants and unrelated tenants. An interrupted
+   operation requires a matching original or target readback against the
+   recorded preservation evidence. Keep the old runtime fenced after removal
+   because it would reseed the workflow.
+3. Verify the deployed artifact and receipt-only configuration, owner-approved
+   preservation evidence and health. Check zero domain workflow registrations
+   and zero deployed engine definitions after startup and restart.
+
+The inventory is read-only. [#138](https://github.com/skizzay/slickflow/issues/138)
+provides application authorization and preservation controls with disposable
+PostgreSQL and provider fixtures. The operator applies the
+specific owner-approved plan through the
+[#140 rollout](https://github.com/skizzay/slickflow/issues/140) and independently
+verifies the running state. Backup deferral and the receipt MVP stay in effect.

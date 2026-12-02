@@ -125,7 +125,22 @@ health() {
   done
   echo 'Runtime health verification failed' >&2; return 1
 }
+workflow_free() {
+  local counts
+  counts=$("${compose[@]}" exec -T -e PGOPTIONS='-c statement_timeout=5000' db \
+    psql -XAt -v ON_ERROR_STOP=1 -U postgres -d slickflow -c '
+      SELECT (SELECT count(*) FROM slickflow.workflow_definition),
+             (SELECT count(*) FROM flowable.act_re_procdef),
+             (SELECT count(*) FROM slickflow.workflow_run),
+             (SELECT count(*) FROM slickflow.job),
+             (SELECT count(*) FROM slickflow.workflow_source_delivery)')
+  if [[ "$counts" != '0|0|0|0|0' ]]; then
+    echo 'Expected no workflow registrations, Flowable definitions, runs, jobs or dispatch checkpoints' >&2
+    return 1
+  fi
+}
 health
+workflow_free
 if [[ "$webhooks" == true ]]; then
   address=$("${compose[@]}" port runtime 8080)
   python3 scripts/verify_hosted_webhooks.py "http://$address"
@@ -172,6 +187,7 @@ fi
 "${compose[@]}" up -d --wait db
 "${compose[@]}" up -d runtime
 health
+workflow_free
 value=$("${compose[@]}" run --rm -T -e PGSERVICE=backup tools psql -XAt -c 'SELECT full_name FROM slickflow.repository')
 [[ "$value" == synthetic/hosting-fixture ]]
 backup=$("${compose[@]}" run --rm -T tools sh -c 'find /backups -mindepth 1 -maxdepth 1 -type d')
@@ -184,4 +200,4 @@ if "${compose[@]}" run --rm -e PGSERVICE=restore -e "SLICKFLOW_BACKUP_DIR=$backu
   bash /repo/scripts/restore-control-plane.sh >/dev/null 2>&1; then
   echo 'Restore unexpectedly accepted a populated target' >&2; exit 1
 fi
-echo 'PASS: scoped bootstrap, runtime secret injection, private DB, container restart and isolated restore'
+echo 'PASS: scoped bootstrap, runtime secret injection, private DB, workflow-free startup/restart and isolated restore'

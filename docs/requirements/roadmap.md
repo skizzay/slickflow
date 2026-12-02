@@ -1,13 +1,14 @@
 # Roadmap
 
-The active roadmap consists of three **proposed Epics awaiting owner review**.
-No child stories are planned or authorized until that review. Epic creation,
+The active roadmap has three goal-level Epics. **#128 has been reviewed for story
+breakdown; #129 and #130 still await owner review and have no stories.**
+Child stories are created only after the corresponding owner review. Epic creation,
 backlog cleanup and this document do not approve implementation, deployment,
 execution activation or merge.
 
 | Order | Epic | Intended outcome |
 |---|---|---|
-| 1 | [#128 — Live control plane, no registered workflows](https://github.com/skizzay/slickflow/issues/128) | A healthy deployed service supports an empty workflow registry and does not seed definitions on startup/restart. |
+| 1 | [#128 — Live control plane, no registered workflows](https://github.com/skizzay/slickflow/issues/128) | A main-built release is actually deployed and healthy with an empty workflow registry; startup/restart does not seed definitions. |
 | 2 | [#129 — Register/unregister project-defined workflows](https://github.com/skizzay/slickflow/issues/129) | Authorized workflow lifecycle operations with project ownership, validation, version identity and preserved history; registration starts no execution. |
 | 3 | [#130 — Trigger execution and advance the next step](https://github.com/skizzay/slickflow/issues/130) | Start or resume the correct registered workflow/run safely, using a trigger model to be discussed with the owner before story breakdown. |
 
@@ -27,12 +28,46 @@ Reuse the deployed Spring Boot/PostgreSQL foundation and accepted live webhook
 receipt/classification evidence. A webhook can be stored and classified without
 registering a workflow or starting work. Keep execution disabled.
 
-A healthy service with execution disabled is not proof that the workflow registry
-is empty: the current [persistence bootstrap](../architecture/control-plane-persistence.md)
-registers a packaged definition. Verify both application registration and engine
-definition inventory, and support normal startup/restart with zero registered
-workflows. Preserve retained data and history; this planning reset authorizes no
-live deletion, schema reset, workflow removal or configuration change.
+The [workflow-free runtime](../architecture/control-plane-persistence.md#workflow-free-startup)
+supports normal startup and restart with zero registered workflows and preserves
+retained data and history. Goal 1 live acceptance still requires verification
+of both the application registry and the Flowable definition inventory alongside
+service health. See the [live inventory and preservation decision](control-plane-deployment.md#goal-1-workflow-inventory-and-preservation)
+for #137 and the separate rollout gates.
+
+### Goal 1 delivery breakdown
+
+The owner authorized ten small stories under #128: delivery/release rules #133,
+workflow-free startup #134, main-only publication #135, main protection #142,
+release verification #136, Forgejo registry migration #148,
+live inventory/preservation plan #137, deployment authorization #138, actual main
+release publication #139, and live rollout/empty-registry readback #140. Exact
+acceptance/dependencies remain in those issues and their native parent links.
+
+CI/check coverage #135 precedes main protection #142; release verification #136
+consumes the agreed protection and reviewed-integration evidence. Main protection
+must be active and verified before release-candidate integration and #139's first
+eligible main release. Repository-setting authorization and verified readback
+are separate from this plan.
+
+[#148](https://github.com/skizzay/slickflow/issues/148) integrates the
+private Forgejo publication and verification path after #135 and #136. Its
+pre-merge checks cover registry readiness, including authorized disposable
+publisher and consumer operations. #138 then prepares and tests the deployment
+authorization and exact-main enrollment contract. After reviewed integration
+into main, #139 verifies the live GitHub OIDC exchange and first eligible
+main publication. #140 consumes the exact approved release and preservation
+plan. The operator rotation procedure is verified for the first Epic.
+[Automated rotation #151](https://github.com/skizzay/slickflow/issues/151) is
+outside the Epic's dependencies.
+
+Reviewed implementation lands through story → epic → main. Then a verified main
+release is published and separately authorized for deployment. Keep the Epic open
+through live acceptance; it need not be closed before its main release can exist.
+Creating these stories or merging planning guidance does not approve a production
+operation. The [release contract](branching-and-versioning.md#goal-1-release-contract-133)
+records the owner-approved immutable vX.Y.Z convention beginning with v0.1.0,
+with separate exact-candidate release and deployment approvals.
 
 ## Goal 2 — Workflow registration and unregistration
 

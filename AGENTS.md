@@ -6,6 +6,14 @@ Architecture: Spring Boot orchestrator + PostgreSQL; Java polling worker; isolat
 
 For every change: read relevant architecture and roadmap documents; link the GitHub issue; identify dependencies; implement the smallest coherent change; add/update tests; document verification and tradeoffs in the PR.
 
+Aim to keep each story small: one observable, independently reviewable outcome with explicit dependencies and exclusions. Split independent scope before coding; keep atomic invariants and meaningful tests together. Code and documentation must match in the same PR.
+
+Every example code snippet added to or changed in documentation must have a unit test that exercises the exact documented snippet or its shared tested source. This includes command, configuration and SQL examples, not just Java. A separately copied similar example, syntax/lint check or link check alone is insufficient. Keep tests isolated from production and secrets; supplement them with integration checks where needed.
+
+Default branch flow: create an epic branch from reviewed `main`; create each story branch from the associated epic branch. Story PRs merge back into that epic branch, and the final epic PR merges back into `main`. Do not create a story branch from `main` or target a different base by habit. Explicit instructions may override these defaults for an edge case; record the instruction and actual source/target in the issue/PR. An override does not silently waive human approval, review or security constraints.
+
+Link every story to its implementation branch in the GitHub issue’s Development section, not just in prose. Create new story branches through GitHub’s issue-linked branch mechanism from the approved epic commit, then verify the native association. For an existing branch that cannot be linked retroactively, link its implementation PR in Development and verify the PR’s head branch; report this fallback explicitly rather than recreating or deleting an active branch. Keep the link current when branches or PRs change.
+
 When creating a PR, request a review from @copilot using GitHub’s reviewer-request mechanism. For draft PRs, request the review when marking them ready. Verify the request was accepted; if unavailable or rejected, report that explicitly. Copilot review does not replace required human approval.
 
 Create child stories only after the owner has reviewed the corresponding Epic and agreed its scope. Never bypass human epic approval or final epic-to-main approval. Never auto-merge on an agent's assertion alone. Never treat a story dependency as satisfied until its PR has merged into the epic branch. Never expose Docker host socket to an untrusted development container. Escalate uncertain review feedback; cap remediation attempts.
@@ -29,7 +37,7 @@ to scope source inspection; a repository-wide scan is not the onboarding path.
 | Task | Canonical guide |
 |---|---|
 | Java package layout, ports, adapters and wiring boundaries | [Hexagonal control plane](docs/architecture/hexagonal-control-plane.md) |
-| PostgreSQL, approved startup, workflow registration and engine/domain transactions | [Control-plane persistence](docs/architecture/control-plane-persistence.md) |
+| PostgreSQL, workflow-free startup, retained registrations, bounded bootstrap removal and engine/domain transactions | [Control-plane persistence](docs/architecture/control-plane-persistence.md) |
 | Webhook authentication, inbox and asynchronous processing | [Webhook inbox](docs/architecture/webhook-inbox.md) |
 | Human plan approval, trusted pins and invalidation | [Manual plan approval](docs/architecture/manual-plan-approval.md) |
 | Job/story/epic entities, transitions, approval and recovery guards | [Lifecycle](docs/architecture/lifecycle-states.md) |
@@ -41,9 +49,10 @@ to scope source inspection; a repository-wide scan is not the onboarding path.
 | Worker API messages, leases, fencing and cancellation | [Worker protocol](docs/requirements/worker-protocol.md) — proposed contract, not implemented endpoints |
 | Initial deployment target, operating decisions and authorization gates | [Control-plane deployment contract](docs/requirements/control-plane-deployment.md) — proposed; host verification and owner decisions pending |
 | Deployable runtime/migration images, revision identity and packaging smoke checks | [Control-plane packaging](docs/user-guide/control-plane-packaging.md) |
-| Native CI checks, trusted artifact publication, registry access and reruns | [Control-plane CI](docs/user-guide/control-plane-ci.md) |
-| Private host/database bootstrap, runtime secrets, restart and recovery | [Control-plane hosting](docs/user-guide/control-plane-hosting.md) |
-| Protected probe/approved-release deployment, identity enrollment and recovery gates | [Protected control-plane maintenance](docs/user-guide/protected-runner-probe.md) |
+| Native CI checks, main-only Forgejo publication, OpenBao publisher access, release candidate verification and reruns | [Control-plane CI](docs/user-guide/control-plane-ci.md) |
+| Main repository protection, reviewed integration evidence and emergency restoration | [Main branch protection](docs/user-guide/main-branch-protection.md) |
+| Private registry pulls and preflight, host/database bootstrap, runtime secrets, read-only workflow inventory, restart and recovery | [Control-plane hosting](docs/user-guide/control-plane-hosting.md) |
+| Protected probe, exact-main enrollment, initialized-release authorization and reconciliation | [Protected control-plane maintenance](docs/user-guide/protected-runner-probe.md) |
 | Local build, verification and runtime commands | [Local control plane](docs/user-guide/local-control-plane.md) |
 | Evidence behind a design decision or experiment reproduction | [Research index](docs/research/README.md) — historical evidence, not the current specification |
 

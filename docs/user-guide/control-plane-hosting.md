@@ -25,10 +25,65 @@ real-runtime rotation/reconnect and host-reboot acceptance remain pending. An in
 endpoints, source addresses, secret references and operator commands stay in the
 owner-controlled administrator inventory, not this public guide.
 
-Database maintenance requests go through the existing database admin agent.
-Public ingress and execution remain disabled. The optional [receipt-only webhook overlay](github-webhooks.md#hosted-receipt-only-configuration-114) requires a separately reviewed preserving configuration transition; it does not authorize public exposure. A bounded configuration PR can be reviewed and merged without claiming #111
-operational completion. Keep #111 open until its remaining application/recovery
-acceptance is verified; the deployment pipeline is #113.
+Database maintenance requests go through the existing database admin agent. The
+current [receipt-only deployment record](../requirements/control-plane-deployment.md#current-deployment-and-ingress-boundary)
+describes the approved ingress configuration and the remaining operational evidence.
+Execution remains disabled. Any change to ingress or runtime requires separate
+approval through the preserving configuration and release process.
+
+## Read-only workflow inventory
+
+The operator verifies that the private libpq service selects the dedicated
+SlickFlow database with the hosted `slickflow` and `flowable` schemas. Use the
+existing authorized read access on the database host. Run
+[scripts/inventory-workflow-state.sql](../../scripts/inventory-workflow-state.sql)
+with psql's file option. Pass `-X` to skip startup scripts and set
+`ON_ERROR_STOP=1` with psql's variable option. The file takes one read-only
+repeatable-read snapshot with lock and statement timeouts. Use a successful
+result as a whole. Missing relations, denied access or timeouts leave inventory
+unknown. Verify that the domain and engine schemas match the reviewed target
+before interpreting the result.
+
+Read workflow and activity registrations, all deployed definitions including
+suspended ones, current process instances, and stored domain runs and engine
+history separately. One process instance can have multiple execution rows.
+Historic process-instance records can include unfinished instances. The report
+includes missing-definition correlations and an unrecognized definition state
+count. Check the configured history level and retention with the operator before
+interpreting an empty history table.
+
+Compare the PostgreSQL version, stored Flyway V1 checksum, and Flowable schema
+version against the exact reviewed candidate. Missing version or checksum
+values leave compatibility unknown. A match still requires the operator's
+existing ownership/grants and schema validation checks. Pair these counts with
+the observed running source, immutable architecture-specific digest, approved
+configuration identity, feature switch states and status-only health. Share
+only sanitized identities and aggregates. The
+[preservation decision](../requirements/control-plane-deployment.md#goal-1-workflow-inventory-and-preservation)
+sets the review and approval gates for any later rollout.
+
+## Release candidate evidence
+
+Preserve the JSON from [release candidate verification](control-plane-ci.md#verify-a-release-candidate)
+with the owner-approved release and deployment records. The JSON binds the
+reviewed main source, configuration revision, workflow run and attempt,
+integration evidence, approved registry binding hash and exact native role
+digests. In private configuration, verify the independently approved
+`SLICKFLOW_REGISTRY` binding against the record's `registry_binding_sha256`.
+Resolve the ARM64 runtime digest in the binding's `slickflow-runtime`
+repository and the amd64 migration digest in its `slickflow-migration`
+repository. Set each host's image variable to its full repository-at-digest
+reference. Keep the registry host, namespace and full references in
+owner-controlled storage.
+
+The candidate record supports the separate release and deployment approvals.
+[Deployment authorization #138](../requirements/control-plane-deployment.md#forgejo-deployment-authorization)
+must bind those exact native references and the verified configuration. A
+changed build attempt, registry binding, image digest or configuration requires
+renewed verification and approval before staging. Resolve uncertain evidence
+with the owner before proceeding with maintenance. The existing broker's v3
+contract is described in
+[protected maintenance](protected-runner-probe.md#enrollment-and-release-approval).
 
 ## Database bootstrap and identities
 
@@ -102,6 +157,14 @@ Select matching immutable native images as described in
 | Pi / `deployment/control-plane/compose.yaml` | ARM64 `SLICKFLOW_RUNTIME_IMAGE`, `SLICKFLOW_RUNTIME_PASSWORD_FILE`, TLS URL/CA and approved CPU budget |
 | Database server / `deployment/control-plane/compose.migration.yaml` | amd64 `SLICKFLOW_MIGRATION_IMAGE`, `SLICKFLOW_MIGRATION_PASSWORD_FILE`, TLS URL/CA and approved CPU/migration-memory budgets |
 
+Use separate administrator-provisioned, OpenBao-managed read-only Forgejo access
+to stage each approved digest on its host. Verify access for each consumer before
+staging a release. Both Compose recipes use an explicit never-pull policy and
+require the staged image to be present. Registry credentials belong to the hosting
+operator and stay outside both containers. Verify delivery and access for
+both replacements through the
+[operator rotation procedure](control-plane-ci.md#forgejo-pat-rotation).
+
 Both image labels must identify the same approved full source commit; compare the
 two preflight outputs across hosts. The Pi requires no migrator image/password and
 the database recipe requires no runtime image/password. Migration uses trusted
@@ -126,18 +189,23 @@ Provide the database CA as a read-only file and an external JDBC URL selecting
 `currentSchema=slickflow`, `sslmode=verify-full` and
 `sslrootcert=/run/trust/postgresql-ca.crt`. Do not embed credentials in the URL.
 The engine schema is fixed to `flowable` in this hosting recipe. Required external
-variables are declared in the Compose file and checked by:
+variables are declared in the Compose file. For preflight also supply the
+private `SLICKFLOW_REGISTRY` binding and the approved release's
+`SLICKFLOW_REGISTRY_BINDING_SHA256` from the operator configuration. Stage
+`scripts/control_plane_registry.py` beside the preflight script and keep
+the recipe paths relative to the checked-out scripts.
 
 ```sh
 ./scripts/check-control-plane-host.sh runtime    # on Pi
 ./scripts/check-control-plane-host.sh migration  # on database server
 ```
 
-Preflight is read-only: it never pulls images, changes kernel settings or starts
-services. It checks only the selected host role: native non-root image, its own private
-secret file, TLS configuration and actual Docker memory-limit support. Runtime
-requires ARM64; migration supports native amd64 or ARM64. Read-only verification confirms Pi memory-limit support is now available;
-preflight still checks it before use. The 512 MiB heap is not whole-container
+Preflight checks the selected host role's exact Forgejo repository and immutable
+digest reference before consulting Docker. It then checks the locally staged
+native non-root image, role-specific secret file, TLS configuration and actual
+Docker memory-limit support. It performs read-only checks without pulling images,
+changing kernel settings or starting services. Runtime requires ARM64; migration
+supports native amd64 or ARM64. Preflight checks Pi memory-limit support before use. The 512 MiB heap is not whole-container
 containment.
 
 After authorized maintenance, operations use the persistent project identity
@@ -154,6 +222,15 @@ published only to host loopback. Webhooks, execution, inbox dispatch, manual
 approval and workers are forced off. No public route, database volume or Docker
 socket mount is created. Persistent data stays on the existing database host.
 
+With the workflow-free runtime from
+[#134](https://github.com/skizzay/slickflow/issues/134), an initialized database
+can be healthy with zero application registrations and zero executable Flowable
+definitions. Startup and restart preserve whatever definitions and history are
+already present. Check both inventories independently of health for Goal 1 live
+acceptance. Inventory and preservation planning for retained live data belongs to
+[#137](https://github.com/skizzay/slickflow/issues/137). The optional
+[receipt-only ingress](github-webhooks.md) also works with an empty registry.
+
 Serialize maintenance/deployment through the database admin agent's installed
 `maintenance.py` interface. The administrator reports that it acquires database
 then Pi locks, holds both through migration/startup, and shares them with rotation.
@@ -163,10 +240,11 @@ wait for final operation status and application health. Do not invoke Compose
 independently or acquire a separate flock.
 
 Registration freezes reviewed candidates without starting services. Deployment
-requires matching immutable native images, exact recipe/config hashes, approved
-resource budgets, the expected previous registration and an operator attestation
-that ingress is closed. The wrapper does not close ingress itself. It supports
-the one-shot migration recipe; standalone JAR execution is not exposed.
+requires matching immutable native images resolved from the approved Forgejo
+binding, exact recipe/config hashes, approved resource budgets, the expected
+previous registration and an operator attestation that ingress is closed. The
+wrapper supports the one-shot migration recipe and requires the operator to
+close ingress separately.
 
 The administrator reports successful contention, disconnect, deadline,
 cancellation and explicit fence recovery probes. Failure retains durable fences
@@ -264,7 +342,9 @@ export SLICKFLOW_RUNTIME_IMAGE SLICKFLOW_MIGRATION_IMAGE
 The unique local PostgreSQL 18.6 project uses synthetic data and temporary secrets.
 It layers the disposable database overrides over both production recipes rather
 than duplicating service definitions. Runtime retains its actual tmpfs, secret
-loading, limits and disabled command switches. Migration retains its actual
+loading, limits and disabled command switches. The fixture checks the application
+registry, Flowable definition inventory, and absence of runs, jobs and dispatch
+checkpoints after startup and after restart. Migration retains its actual
 secret-reading entrypoint and host networking, connecting only to the fixture's
 random host-loopback database port. Separate protected runtime/migration password
 files use the same disposable fixture value; no production credential is used. Compose v2.24.4 or newer is required for the
@@ -301,6 +381,39 @@ Disposable packaged migration/replay, DML-only runtime, persistence and isolated
 restore checks pass; these do not substitute for live-host acceptance. The fixture
 password file is owned by UID/GID 10001 with mode 0400 and is removed with the
 unique test fixture; production secrets never enter these tests.
+
+## Preserving transition to a workflow-free service
+
+The [#138 bootstrap maintenance operation](../architecture/control-plane-persistence.md#one-time-bootstrap-removal)
+is an explicit option of the selected amd64 migration executable. It leaves
+ordinary runtime startup and migrations unchanged. The database-side broker
+stages and pins the private plan and uses its existing maintenance and rotation
+locks. Before inspection and mutation, close ingress and stop and fence the old
+runtime and other writers. The broker independently verifies the prior runtime,
+compatible initialized database, schema and grants and the separately authorized
+main release. The application has no host control to verify these facts.
+
+Use the read-only inspection first. It returns the exact original or target
+state and a preservation fingerprint, or fails if the state is unknown. Record
+the original fingerprint in the supervised operation journal before removal.
+The explicit removal mode requires the plan pin and that fingerprint. It takes
+database table locks, repeats the checks, and uses a non-cascading Flowable
+operation and one transaction for the two stores. The command holds the
+operation for reconciliation on mismatch and applies no schema or grant changes.
+
+On interruption, keep the runtime stopped and ingress closed. Under the same
+broker controls, inspect again. An exact original readback and fresh authorization
+permit the approved removal. A matching target readback permits continuing with
+the approved workflow-free release when the journal proves the same original
+scope and preservation fingerprint. A missing journal, changed fingerprint or
+unknown state keeps the operation fenced. After removal, restarting the prior
+runtime would reseed the definition. Keep the old runtime fenced through
+startup, restart and receipt-only acceptance under
+[#140](https://github.com/skizzay/slickflow/issues/140).
+
+The application component is tested on disposable PostgreSQL. Private broker
+integration, exact main enrollment and separately approved live execution
+remain rollout gates.
 
 ## Failed deployment and corrected release identity
 
