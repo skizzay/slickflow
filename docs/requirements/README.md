@@ -11,7 +11,7 @@ Describe what SlickFlow should do, its constraints and acceptance criteria here.
 
 - [Manual plan approval contract](../architecture/manual-plan-approval.md) — implemented single-pair approval/invalidation boundary (#46), without dispatch.
 
-- [Initial control-plane deployment](control-plane-deployment.md) — target inventory and operating decisions (#108/#109), the read-only workflow inventory and preserving rollout decision (#137), and the Forgejo readiness, publication and deployment authorization gates (#148, #139, #138).
+- [Initial control-plane deployment](control-plane-deployment.md) — target inventory and operating decisions (#108/#109), the read-only workflow inventory and preserving rollout decision (#137), and the Forgejo readiness, reviewed main publication and initialized-release authorization gates (#148, #139, #138).
 
 - [Deployable control-plane packaging](../user-guide/control-plane-packaging.md) — #110 artifact identity, ARM64 build and runtime/migration verification contract.
 

@@ -1,6 +1,11 @@
 package ai.slickflow.controlplane;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import java.io.IOException;
+import java.security.NoSuchAlgorithmException;
 import javax.sql.DataSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 
@@ -9,6 +14,10 @@ public final class DatabaseMigrator {
     private DatabaseMigrator() { }
 
     public static void main(String[] args) {
+        if (args.length != 0) {
+            runMaintenance(args);
+            return;
+        }
         var environment = System.getenv();
         String url = required("SLICKFLOW_DB_URL");
         var schemas = DatabaseSchemas.fromJdbcUrl(url,
@@ -16,6 +25,23 @@ public final class DatabaseMigrator {
         var source = new DriverManagerDataSource(url,
                 required("SLICKFLOW_DB_USER"), required("SLICKFLOW_DB_PASSWORD"));
         migrate(source, schemas, environment.get("SLICKFLOW_DB_RUNTIME_ROLE"));
+    }
+
+    private static void runMaintenance(String[] args) {
+        // Engine and driver diagnostics can include private source identities or SQL.
+        ((Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME)).setLevel(Level.OFF);
+        try {
+            var request = BootstrapMaintenanceCommand.readRequest(args);
+            String url = required("SLICKFLOW_DB_URL");
+            var schemas = DatabaseSchemas.fromJdbcUrl(url,
+                    System.getenv().getOrDefault("SLICKFLOW_ENGINE_SCHEMA", "flowable"));
+            var source = new DriverManagerDataSource(url,
+                    required("SLICKFLOW_DB_USER"), required("SLICKFLOW_DB_PASSWORD"));
+            BootstrapMaintenanceCommand.run(request, source, schemas);
+        } catch (IOException | NoSuchAlgorithmException | RuntimeException error) {
+            System.err.println("Bootstrap maintenance failed. Hold the operation fenced and reconcile its state.");
+            System.exit(1);
+        }
     }
 
     private static String required(String name) {

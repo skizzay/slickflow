@@ -37,7 +37,7 @@ to scope source inspection; a repository-wide scan is not the onboarding path.
 | Task | Canonical guide |
 |---|---|
 | Java package layout, ports, adapters and wiring boundaries | [Hexagonal control plane](docs/architecture/hexagonal-control-plane.md) |
-| PostgreSQL, workflow-free startup, retained registrations and engine/domain transactions | [Control-plane persistence](docs/architecture/control-plane-persistence.md) |
+| PostgreSQL, workflow-free startup, retained registrations, bounded bootstrap removal and engine/domain transactions | [Control-plane persistence](docs/architecture/control-plane-persistence.md) |
 | Webhook authentication, inbox and asynchronous processing | [Webhook inbox](docs/architecture/webhook-inbox.md) |
 | Human plan approval, trusted pins and invalidation | [Manual plan approval](docs/architecture/manual-plan-approval.md) |
 | Job/story/epic entities, transitions, approval and recovery guards | [Lifecycle](docs/architecture/lifecycle-states.md) |
@@ -52,7 +52,7 @@ to scope source inspection; a repository-wide scan is not the onboarding path.
 | Native CI checks, main-only Forgejo publication, OpenBao publisher access, release candidate verification and reruns | [Control-plane CI](docs/user-guide/control-plane-ci.md) |
 | Main repository protection, reviewed integration evidence and emergency restoration | [Main branch protection](docs/user-guide/main-branch-protection.md) |
 | Private registry pulls and preflight, host/database bootstrap, runtime secrets, read-only workflow inventory, restart and recovery | [Control-plane hosting](docs/user-guide/control-plane-hosting.md) |
-| Protected probe/approved-release deployment, identity enrollment and recovery gates | [Protected control-plane maintenance](docs/user-guide/protected-runner-probe.md) |
+| Protected probe, exact-main enrollment, initialized-release authorization and reconciliation | [Protected control-plane maintenance](docs/user-guide/protected-runner-probe.md) |
 | Local build, verification and runtime commands | [Local control plane](docs/user-guide/local-control-plane.md) |
 | Evidence behind a design decision or experiment reproduction | [Research index](docs/research/README.md) — historical evidence, not the current specification |
 

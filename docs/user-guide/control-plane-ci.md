@@ -210,6 +210,10 @@ a read fails, or reconcile mismatches with the owner before retrying. Preserve
 the receipt and selection evidence independently of GitHub's artifact retention.
 The verifier makes no release or deployment changes. Positive live verification
 requires an eligible main run following reviewed integration into main.
+At deployment authorization, the [protected broker](protected-runner-probe.md#enrollment-and-release-approval)
+pins the selected record and verifies the stable evidence again. A changed
+current build or PR attempt, artifact, source, binding or integration evidence
+invalidates the approval for that record.
 
 ## Verification and completion
 

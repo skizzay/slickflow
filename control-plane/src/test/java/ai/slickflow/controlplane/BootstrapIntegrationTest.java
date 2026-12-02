@@ -1,5 +1,8 @@
 package ai.slickflow.controlplane;
 
+import ai.slickflow.controlplane.maintenance.BootstrapRemoval;
+import ai.slickflow.controlplane.maintenance.BootstrapRemoval.Plan;
+import ai.slickflow.controlplane.maintenance.BootstrapRemoval.State;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -112,6 +115,136 @@ class BootstrapIntegrationTest {
                     .hasEntrySatisfying("flyway_v1_checksum", checksum -> assertThat(checksum).isInstanceOf(Integer.class))
                     .hasEntrySatisfying("flowable_schema_version", version -> assertThat(version).asString().startsWith("8."));
         }
+    }
+
+    @Test
+    void bootstrapRemovalPreservesInboxAndGrantsAcrossRestartAndRejectsRepeatMutation() throws Exception {
+        Plan plan;
+        try (var context = start(true)) {
+            plan = prepareBootstrapRemoval(context);
+            var jdbc = context.getBean(JdbcTemplate.class);
+            jdbc.execute("grant usage on schema slickflow to public");
+            jdbc.execute("grant select on webhook_inbox to public");
+        }
+        var operation = bootstrapRemoval();
+        var before = operation.inspect(plan);
+        assertThat(before.state()).isEqualTo(State.ORIGINAL);
+        operation.remove(plan, before.preservationSha256());
+        var target = operation.inspect(plan);
+        assertThat(target.state()).isEqualTo(State.TARGET);
+        assertThat(target.preservationSha256()).isEqualTo(before.preservationSha256());
+        assertThatThrownBy(() -> operation.remove(plan, before.preservationSha256()))
+                .isInstanceOf(IllegalStateException.class);
+
+        try (var context = start(false)) {
+            assertNoWorkflowsOrExecution(context);
+            assertThat(context.getBean(JdbcTemplate.class).queryForMap(
+                    "select state, payload_sha256, metadata->>'source' as source from webhook_inbox"))
+                    .containsEntry("state", "RECEIVED")
+                    .containsEntry("payload_sha256", "a".repeat(64))
+                    .containsEntry("source", "fixture");
+            assertThat(context.getBean(JdbcTemplate.class).queryForObject(
+                    "select has_table_privilege('public', 'webhook_inbox', 'select')", Boolean.class)).isTrue();
+        }
+        assertThat(operation.inspect(plan)).isEqualTo(target);
+    }
+
+    @Test
+    void bootstrapRemovalRejectsChangedIdentityOrPreservationEvidenceAndStoredHistory() throws Exception {
+        try (var context = start(true)) {
+            var plan = prepareBootstrapRemoval(context);
+            var operation = bootstrapRemoval();
+            var original = operation.inspect(plan);
+            var wrongId = new Plan(1, plan.database(), plan.domainSchema(), plan.engineSchema(),
+                    plan.postgresqlVersion(), plan.flywayV1Checksum(), plan.flowableSchemaVersion(),
+                    plan.definitionId(), plan.deploymentId(), "wrong-resource-fixture", plan.contentSha256());
+            assertThatThrownBy(() -> operation.remove(wrongId, original.preservationSha256()))
+                    .isInstanceOf(IllegalStateException.class);
+            var jdbc = context.getBean(JdbcTemplate.class);
+            jdbc.update("update flowable.act_ge_bytearray set bytes_ = bytes_ || '20'::bytea");
+            assertThatThrownBy(() -> operation.remove(plan, original.preservationSha256()))
+                    .isInstanceOf(IllegalStateException.class);
+            jdbc.update("update flowable.act_ge_bytearray set bytes_ = substring(bytes_ from 1 for length(bytes_) - 2)");
+            jdbc.update("update webhook_inbox set metadata = '{\"source\":\"changed\"}'::jsonb");
+            assertThatThrownBy(() -> operation.remove(plan, original.preservationSha256()))
+                    .isInstanceOf(IllegalStateException.class);
+            var changed = operation.inspect(plan);
+            assertThat(changed.state()).isEqualTo(State.ORIGINAL);
+            assertThat(changed.preservationSha256()).isNotEqualTo(original.preservationSha256());
+
+            var engine = context.getBean(ProcessEngine.class);
+            var run = engine.getRuntimeService().startProcessInstanceById(plan.definitionId());
+            engine.getRuntimeService().deleteProcessInstance(run.getId(), "fixture stopped");
+            assertThat(engine.getHistoryService().createHistoricProcessInstanceQuery().count()).isEqualTo(1);
+            assertThatThrownBy(() -> operation.remove(plan, changed.preservationSha256()))
+                    .isInstanceOf(IllegalStateException.class);
+            assertThat(engine.getRepositoryService().createDeploymentQuery().count()).isEqualTo(1);
+            assertThat(engine.getHistoryService().createHistoricProcessInstanceQuery().count()).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void bootstrapRemovalRollsBackActualEngineDeletionWhenDomainStepCannotFinish() throws Exception {
+        try (var context = start(true)) {
+            var plan = prepareBootstrapRemoval(context);
+            var operation = bootstrapRemoval();
+            var before = operation.inspect(plan);
+            var dataSource = context.getBean(DataSource.class);
+            var engine = context.getBean(ProcessEngine.class);
+            var transactionManager = new JdbcTransactionManager(dataSource);
+            var jdbc = context.getBean(JdbcTemplate.class);
+            var failed = BootstrapMaintenanceCommand.operation(dataSource, transactionManager, id -> {
+                engine.getRepositoryService().deleteDeployment(id, false);
+                assertThat(jdbc.queryForObject("select count(*) from flowable.act_re_procdef", Long.class)).isZero();
+                throw new IllegalStateException("fixture interruption after Flowable deletion");
+            });
+            assertThatThrownBy(() -> failed.remove(plan, before.preservationSha256()))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("fixture interruption after Flowable deletion");
+            assertThat(operation.inspect(plan)).isEqualTo(before);
+            operation.remove(plan, before.preservationSha256());
+            assertThat(operation.inspect(plan).state()).isEqualTo(State.TARGET);
+        }
+    }
+
+    @Test
+    void bootstrapRemovalFailsClosedWhenOtherWriterHoldsTableLock() throws Exception {
+        Plan plan;
+        try (var context = start(true)) {
+            plan = prepareBootstrapRemoval(context);
+        }
+        var operation = bootstrapRemoval();
+        var before = operation.inspect(plan);
+        try (var competing = DriverManager.getConnection(url, login, loginPassword);
+             var statement = competing.createStatement()) {
+            competing.setAutoCommit(false);
+            statement.execute("lock table slickflow.webhook_inbox in row exclusive mode");
+            assertThatThrownBy(() -> operation.remove(plan, before.preservationSha256()))
+                    .rootCause().isInstanceOfSatisfying(SQLException.class,
+                            error -> assertThat(error.getSQLState()).isEqualTo("55P03"));
+            competing.rollback();
+        }
+        assertThat(operation.inspect(plan)).isEqualTo(before);
+    }
+
+    private BootstrapRemoval bootstrapRemoval() {
+        return BootstrapMaintenanceCommand.operation(new DriverManagerDataSource(url, login, loginPassword),
+                new DatabaseSchemas("slickflow", "flowable"));
+    }
+
+    private Plan prepareBootstrapRemoval(ConfigurableApplicationContext context) throws Exception {
+        var definition = WorkflowFixtures.bootstrap(context);
+        var jdbc = context.getBean(JdbcTemplate.class);
+        jdbc.update("""
+                insert into webhook_inbox (delivery_id, event_type, payload_sha256, payload_bytes, metadata)
+                values (?, 'issues', ?, 10, '{"source":"fixture"}'::jsonb)
+                """, UUID.randomUUID(), "a".repeat(64));
+        return new Plan(1, database, "slickflow", "flowable",
+                jdbc.queryForObject("select current_setting('server_version_num')::integer", Integer.class),
+                jdbc.queryForObject("select checksum from flyway_schema_history where version = '1'", Integer.class),
+                jdbc.queryForObject("select value_ from flowable.act_ge_property where name_ = 'schema.version'", String.class),
+                definition.id(), jdbc.queryForObject("select id_ from flowable.act_re_deployment", String.class),
+                jdbc.queryForObject("select id_ from flowable.act_ge_bytearray", String.class), definition.digest());
     }
 
     @Test

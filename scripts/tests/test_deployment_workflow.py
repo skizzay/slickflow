@@ -85,34 +85,55 @@ class DeploymentWorkflowTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             workflow_script('run: |\n  echo one\nrun: |\n  echo two\n')
 
+    def test_maintenance_admits_only_exact_main_manual_dispatch(self):
+        source = WORKFLOW.read_text()
+        conditions = re.findall(r"^    if: >-\n((?:^      .*\n)+)", source, re.MULTILINE)
+        self.assertEqual(len(conditions), 1)
+        self.assertEqual(" ".join(conditions[0].split()), (
+            "github.repository == 'skizzay/slickflow' && "
+            "github.event_name == 'workflow_dispatch' && "
+            "github.ref == 'refs/heads/main'"
+        ))
+
     def test_probe_preserves_existing_fixed_command(self):
         result = self.invoke('probe')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.splitlines(), ['/usr/local/bin/slickflow-deploy', 'probe'])
 
-    def test_deploy_accepts_only_opaque_release_identifier(self):
+    def test_preserve_accepts_only_opaque_release_identifier(self):
         release = 'a1' * 16
-        result = self.invoke('deploy', release)
+        result = self.invoke('preserve', release)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.splitlines(),
-                         ['/usr/local/bin/slickflow-deploy', 'deploy', '--release', release])
+                         ['/usr/local/bin/slickflow-deploy', 'preserve', '--release', release])
+
+    def test_documented_commands_match_the_actual_workflow(self):
+        guide = (ROOT / 'docs/user-guide/protected-runner-probe.md').read_text()
+        examples = re.findall(r'```text\n(.*?)```', guide, re.DOTALL)
+        self.assertEqual(len(examples), 1)
+        release = 'a1' * 16
+        documented = examples[0].replace('RELEASE_ID', release).splitlines()
+        actual = [' '.join(self.invoke('probe').stdout.splitlines()),
+                  ' '.join(self.invoke('preserve', release).stdout.splitlines())]
+        self.assertEqual(documented, actual)
+        self.assertIn('options: [probe, preserve]', WORKFLOW.read_text())
 
     def test_probe_rejects_release_and_unknown_action_cannot_invoke_launcher(self):
-        for action, release in [('probe', 'a' * 32), ('delete', ''), ('', '')]:
+        for action, release in [('probe', 'a' * 32), ('delete', ''), ('deploy', 'a' * 32), ('', '')]:
             with self.subTest(action=action):
                 result = self.invoke(action, release)
                 self.assertEqual(result.returncode, 2)
                 self.assertEqual(result.stdout, '')
                 self.assertTrue(result.stderr)
 
-    def test_deploy_rejects_missing_malformed_or_shell_input(self):
+    def test_preserve_rejects_missing_malformed_or_shell_input(self):
         with tempfile.TemporaryDirectory() as directory:
             marker = Path(directory) / 'must-not-exist'
             values = ['', 'a' * 31, 'a' * 33, 'A' * 32, '../release',
                       'a' * 32 + '\n', f'$(touch {marker})', f'; touch {marker}']
             for release in values:
                 with self.subTest(release=release):
-                    result = self.invoke('deploy', release)
+                    result = self.invoke('preserve', release)
                     self.assertEqual(result.returncode, 2)
                     self.assertEqual(result.stdout, '')
                     self.assertTrue(result.stderr)

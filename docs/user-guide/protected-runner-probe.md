@@ -1,15 +1,18 @@
 # Protected control-plane maintenance
 
-Tracks [#113](https://github.com/skizzay/slickflow/issues/113) under
-[epic #108](https://github.com/skizzay/slickflow/issues/108). This standalone
-workflow entry point on default branch `main` is separate from epic-to-main
-application integration. GitHub requires the workflow on the default branch
-before offering manual dispatch.
+The protected broker and fixed launcher originate in
+[#113](https://github.com/skizzay/slickflow/issues/113).
+[#138](https://github.com/skizzay/slickflow/issues/138) prepares the authorization
+and reconciliation contract for the initialized service. The application checks
+are fixture-tested. The private broker composition and isolated migration-image fixtures have
+administrator-reported acceptance. Production installation, real provider readiness
+and exact merged main enrollment remain required before a rollout.
+GitHub requires the workflow on the default branch before offering dispatch.
 
 ## Workflow and fixed launcher
 
 `.github/workflows/deploy-control-plane.yaml` accepts manual dispatch in this
-repository on `main` or `epic/108`. Its job requires environment
+repository on exact `refs/heads/main`. Its job requires environment
 `control-plane-production` and runner labels `self-hosted`, `linux`, `x64`,
 `slickflow-deploy`. Contents/Actions permissions are read-only; OIDC token issuance
 is enabled for the approved job. There is no checkout, secret retrieval or
@@ -21,11 +24,12 @@ startup hooks and verify they cannot execute. The fixed commands are:
 
 ```text
 /usr/local/bin/slickflow-deploy probe
-/usr/local/bin/slickflow-deploy deploy --release RELEASE_ID
+/usr/local/bin/slickflow-deploy preserve --release RELEASE_ID
 ```
 
-`action` defaults to `probe`, which rejects a release input. `deploy` requires
-exactly 32 lowercase hexadecimal characters. The release ID selects an independently
+`action` defaults to `probe`, which rejects a release input. `preserve` requires
+exactly 32 lowercase hexadecimal characters. The preserving command has a distinct broker path and cannot fall through to
+legacy initial deployment. The release ID selects an independently
 approved private controller policy; it cannot supply commands, paths, recipes,
 credentials, resource overrides or mutable image tags. Invalid input exits before
 the launcher is invoked. Concurrency shares the production maintenance group
@@ -41,34 +45,37 @@ trusted status inspection, not blind resubmission or an implicit rollback.
 
 ## Enrollment and release approval
 
-The database admin agent must enroll the exact reviewed path
-**`.github/workflows/deploy-control-plane.yaml`**, branch-specific identity and
-actual merged workflow revision into its admission/OIDC policy. This matches the
-admin tooling. Do not weaken revision matching with a wildcard or substitute a
-PR head. A new workflow revision requires explicit reviewed reenrollment. The
-admin reports main enrollment at `b9c4d9614ecbff826169ec9dd124613500e2416b`.
-Importing its reviewed bytes into the epic does not enroll that branch's identity.
-Enroll each branch separately; do not use a main revision to authorize epic/108.
+The administrator enrolls the reviewed
+`.github/workflows/deploy-control-plane.yaml` path with exact repository and owner
+IDs, `refs/heads/main`, protected environment and merged revision. Verify the
+enrolled rule and GitHub workflow bytes after reviewed main integration. Use the
+same reviewed main commit for the first eligible artifact release and deployment
+workflow pin. The policy carries the artifact revision and workflow revision
+as separate fields. An advanced main or changed workflow requires a new review,
+publication and enrollment for this transition. Wildcards, PR heads, story
+branches and Epic branches are ineligible. The earlier enrollment belongs to
+the initial rollout and authorizes no #140 operation.
 
-Before enabling deploy, the owner/admin must approve a complete private release
-policy binding native immutable images, approved Forgejo registry binding,
-artifact source revision, verified publication run/attempt, recipe/config
-hashes, expected previous registration, resource limits, expiry/revocation and
-current readiness evidence. The administrator resolves the exact role references
-and verifies both private consumer pulls before selecting a new release. See the
-[deployment authorization contract](../requirements/control-plane-deployment.md#forgejo-deployment-authorization). Artifact
-revision and deployment-workflow revision are distinct. Private policies, secrets,
-backup files, controller paths and raw logs remain outside this public repository.
+The existing broker selects a private version 3 policy using the opaque release
+ID. It reads the exact policy pin, approval interval and revocation independently
+from the request, plus the installed enrollment and an authenticated, owner-approved
+dispatch bound to that release. It provides fresh host readback while holding both
+maintenance locks. The [authorization validator](../../scripts/authorize_control_plane_deployment.py)
+reruns the release verifier, confirms the current enrolled workflow and dispatch
+against GitHub, and checks the exact versioned recipes and native immutable
+references. The broker also verifies consumer pulls and previous registration,
+configuration, compatibility and fencing. See the
+[deployment authorization contract](../requirements/control-plane-deployment.md#forgejo-deployment-authorization).
+Keep policy bytes, approval receipts, private runtime bindings and raw logs in
+owner-controlled storage.
 
 The selected service envelope is 1 CPU and 1 GiB each, with runtime heap 512 MiB.
 Backup automation and verified recovery are owner-deferred under
 [#123](https://github.com/skizzay/slickflow/issues/123) and must not block the
-initial/ingress milestones or be reported as passed. Future backup requirements
-need an explicit owner policy; do not infer values from a homelab assumption or
-synthetic restore. Enforce the approved non-deferred release/readiness gates,
-including the reviewed ingress state. Initial webhook/execution/inbox/manual-approval/worker
-switches remain disabled. Missing, stale, expired, revoked or inconsistent release
-and readiness evidence must block deployment.
+initial/ingress milestones or be reported as passed. The v3 policy records the owner deferral for this transition. Keep receipt
+acceptance closed during maintenance. The target uses the reviewed receipt-only
+configuration with execution, approved-event dispatch, manual approval and workers
+disabled. Missing, stale, expired, revoked or inconsistent evidence blocks deployment.
 
 The owner performs any secret-prompting enrollment in their private terminal;
 no administrator credential belongs in chat or agent tools. Only after reviewed
@@ -79,13 +86,17 @@ approve or bypass that GitHub gate.
 
 ## Execution and acceptance boundary
 
-The broker uses the existing database-then-Pi locks through staging, stop,
-source/TLS verification, one-shot migration/grants, registration promotion,
-runtime recreation and health. It shares the locks with rotation. Accepted
-operations remain database-supervised across runner loss. Failure leaves affected
-runtime stopped and fences retained; trusted cancellation/reconciliation and
-explicit recovery are required. Jobs cannot abort fences, reset schemas, roll
-back data or change approvals. Ingress remains closed.
+The broker holds its database-then-Pi locks through authorization, ingress closure,
+runtime fencing, state verification, the
+[bounded bootstrap removal](control-plane-hosting.md#preserving-transition-to-a-workflow-free-service),
+registration promotion and replacement runtime verification. Rotation shares these
+locks. Accepted operations remain supervised across runner loss. Failure leaves the
+affected runtime stopped, ingress closed and fences retained for trusted
+reconciliation. A durable operation record binds the approved policy and plan to
+the original preservation fingerprint before removal. A fresh readback can
+establish the original state or the matching target state. Hold mixed, unknown or
+changed state for review. A matching target proceeds only with the compatible
+workflow-free release. Jobs cannot recover fences, reset schemas or change approvals.
 
 The protected probe succeeded in
 [attempt 5](https://github.com/skizzay/slickflow/actions/runs/43960261892/attempts/5)
@@ -112,14 +123,10 @@ job. The backend completion was reconciled independently, and obsolete queued
 attempt 3 was cancelled without admitting another runner. Initial-release approval
 is closed; do not replay it against the now-initialized database.
 
-Compatible update/recovery, real-runtime rotation/reconnect and host-restart
-acceptance remain separate checks under #113/#111. Backup remains owner-deferred
-under [#123](https://github.com/skizzay/slickflow/issues/123); do not manufacture
-backup evidence or silently reinstate that blocker. Runner admission is currently
-manual per approved run/attempt, not an installed queue watcher. The future #114
-receipt-only configuration/ingress transition requires explicit policy review;
-the first-deployment policy intentionally forces webhooks off and ingress closed.
-Record only sanitized release/revision/digests,
-publication/deployment run identities, operation/final phase and acceptance results;
-never upload raw controller/migration logs. A successful job submission alone is
-not a successful deployment.
+Runner admission is manual per approved run and attempt. The
+[receipt-only configuration](github-webhooks.md#hosted-receipt-only-configuration-114)
+is now active on the existing runtime. The first eligible main deployment still
+requires independent #139 publication verification, exact enrollment and separate
+[#140](https://github.com/skizzay/slickflow/issues/140) approval and acceptance.
+Record only sanitized revision and digest evidence, run identities, final
+operation phase and acceptance results.

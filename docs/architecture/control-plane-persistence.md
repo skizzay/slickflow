@@ -26,6 +26,37 @@ separately from health on an existing database. The
 reads registrations, engine definitions, runtime instances and retained history
 from both schemas in one read-only snapshot.
 
+## One-time bootstrap removal
+
+[#138](https://github.com/skizzay/slickflow/issues/138) supplies an explicit
+standalone maintenance mode for the owner-reviewed removal of the unused
+bootstrap v1 registration and its sole Flowable definition, deployment and BPMN
+resource. The operator supplies the exact version 1 plan as a private pinned
+file. The plan identifies the dedicated database and both schemas, PostgreSQL
+version, Flyway V1 checksum and Flowable schema version, and the exact definition,
+deployment, resource and resource SHA-256. The application constrains the
+workflow key, version, deployment name and resource name to the bootstrap
+contract. The operator uses the [existing broker](../user-guide/control-plane-hosting.md#preserving-transition-to-a-workflow-free-service)
+for approval, closed ingress, serialization and old-runtime fencing.
+
+`BootstrapRemoval` defines the framework-free transition and transaction
+contracts. The JDBC adapter reads the fixed V1 and Flowable 8 inventories and
+checks the exact identities, empty dependent-work tables and expected schema
+versions. Custom tables and views, inherited or RLS tables, user triggers,
+rules and incoming foreign keys from outside the dedicated schemas block this
+bounded operation. Inspection uses read-only repeatable read and starts no engine.
+The fingerprint covers retained application and engine rows and catalog ownership
+and grants in the dedicated schemas. The broker retains the original fingerprint
+and checks compatibility and host state independently.
+
+Removal requires a matching original fingerprint after acquiring table write
+locks. It calls Flowable's non-cascading deployment removal and deletes the exact
+domain registration with the same JDBC transaction manager. It checks the
+expected target inventory and preserved rows and grants before commit. A failure
+rolls back both stores. A read-only target snapshot is evidence for broker
+reconciliation and never authorizes a second mutation. The standalone mode
+applies no migrations, schema repair or grant changes and has no HTTP entry point.
+
 ## Selected stack
 
 Java 21, Spring Boot 4.0.9, Flowable OSS 8.0.0, PostgreSQL 17.11. Maven 3.9.9 is

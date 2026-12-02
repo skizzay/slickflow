@@ -81,7 +81,9 @@ The candidate record supports the separate release and deployment approvals.
 must bind those exact native references and the verified configuration. A
 changed build attempt, registry binding, image digest or configuration requires
 renewed verification and approval before staging. Resolve uncertain evidence
-with the owner before proceeding with maintenance.
+with the owner before proceeding with maintenance. The existing broker's v3
+contract is described in
+[protected maintenance](protected-runner-probe.md#enrollment-and-release-approval).
 
 ## Database bootstrap and identities
 
@@ -379,6 +381,39 @@ Disposable packaged migration/replay, DML-only runtime, persistence and isolated
 restore checks pass; these do not substitute for live-host acceptance. The fixture
 password file is owned by UID/GID 10001 with mode 0400 and is removed with the
 unique test fixture; production secrets never enter these tests.
+
+## Preserving transition to a workflow-free service
+
+The [#138 bootstrap maintenance operation](../architecture/control-plane-persistence.md#one-time-bootstrap-removal)
+is an explicit option of the selected amd64 migration executable. It leaves
+ordinary runtime startup and migrations unchanged. The database-side broker
+stages and pins the private plan and uses its existing maintenance and rotation
+locks. Before inspection and mutation, close ingress and stop and fence the old
+runtime and other writers. The broker independently verifies the prior runtime,
+compatible initialized database, schema and grants and the separately authorized
+main release. The application has no host control to verify these facts.
+
+Use the read-only inspection first. It returns the exact original or target
+state and a preservation fingerprint, or fails if the state is unknown. Record
+the original fingerprint in the supervised operation journal before removal.
+The explicit removal mode requires the plan pin and that fingerprint. It takes
+database table locks, repeats the checks, and uses a non-cascading Flowable
+operation and one transaction for the two stores. The command holds the
+operation for reconciliation on mismatch and applies no schema or grant changes.
+
+On interruption, keep the runtime stopped and ingress closed. Under the same
+broker controls, inspect again. An exact original readback and fresh authorization
+permit the approved removal. A matching target readback permits continuing with
+the approved workflow-free release when the journal proves the same original
+scope and preservation fingerprint. A missing journal, changed fingerprint or
+unknown state keeps the operation fenced. After removal, restarting the prior
+runtime would reseed the definition. Keep the old runtime fenced through
+startup, restart and receipt-only acceptance under
+[#140](https://github.com/skizzay/slickflow/issues/140).
+
+The application component is tested on disposable PostgreSQL. Private broker
+integration, exact main enrollment and separately approved live execution
+remain rollout gates.
 
 ## Failed deployment and corrected release identity
 
