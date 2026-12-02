@@ -139,6 +139,7 @@ public final class JdbcBootstrapRemovalStore implements BootstrapRemoval.Store {
                    and resource_name_ = ? and suspension_state_ = 1 and coalesce(tenant_id_, '') = ''
                 """, plan.definitionId(), plan.deploymentId(), BootstrapRemoval.KEY, BootstrapRemoval.VERSION,
                 BootstrapRemoval.RESOURCE_NAME) == 1);
+        // PostgreSQL supplies sha256(bytea) in pg_catalog; no extension is needed.
         require(count("select count(*) from " + qualified(engine, "act_ge_bytearray") + """
                  where id_ = ? and deployment_id_ = ? and name_ = ? and generated_ is false
                    and encode(sha256(bytes_), 'hex') = ?
