@@ -125,7 +125,7 @@ jobs:
         id: source
         shell: bash
         run: |
-          # GitHub Actions string comparisons are case-insensitive.
+          # Use case-sensitive Bash comparisons; Actions expressions ignore case.
           if [[ "$GITHUB_REPOSITORY" == skizzay/slickflow && "$GITHUB_REF" == refs/heads/main &&
                 ( "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == workflow_dispatch ) ]]; then
             echo 'allowed=true' >> "$GITHUB_OUTPUT"
