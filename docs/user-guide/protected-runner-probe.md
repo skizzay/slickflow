@@ -4,8 +4,9 @@ The protected broker and fixed launcher originate in
 [#113](https://github.com/skizzay/slickflow/issues/113).
 [#138](https://github.com/skizzay/slickflow/issues/138) prepares the authorization
 and reconciliation contract for the initialized service. The application checks
-are fixture-tested. The private broker adaptation and acceptance and exact
-merged main enrollment require administrator evidence before a rollout.
+are fixture-tested. The private broker composition and isolated migration-image fixtures have
+administrator-reported acceptance. Production installation, real provider readiness
+and exact merged main enrollment remain required before a rollout.
 GitHub requires the workflow on the default branch before offering dispatch.
 
 ## Workflow and fixed launcher
@@ -23,11 +24,12 @@ startup hooks and verify they cannot execute. The fixed commands are:
 
 ```text
 /usr/local/bin/slickflow-deploy probe
-/usr/local/bin/slickflow-deploy deploy --release RELEASE_ID
+/usr/local/bin/slickflow-deploy preserve --release RELEASE_ID
 ```
 
-`action` defaults to `probe`, which rejects a release input. `deploy` requires
-exactly 32 lowercase hexadecimal characters. The release ID selects an independently
+`action` defaults to `probe`, which rejects a release input. `preserve` requires
+exactly 32 lowercase hexadecimal characters. The preserving command has a distinct broker path and cannot fall through to
+legacy initial deployment. The release ID selects an independently
 approved private controller policy; it cannot supply commands, paths, recipes,
 credentials, resource overrides or mutable image tags. Invalid input exits before
 the launcher is invoked. Concurrency shares the production maintenance group

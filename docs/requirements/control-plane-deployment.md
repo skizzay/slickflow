@@ -301,8 +301,10 @@ and rotation locks. The policy records the owner-deferred backup status under
 approval and its empty-source exception are ineligible.
 
 Application tests exercise trusted and rejected fixtures. The administrator
-must still review and fixture-test the private broker adaptation and verify exact
-merged workflow enrollment before dispatch. Preserve the existing deployment and
+reported acceptance of the composed broker/authorization/locked-worker path and
+the actual local migration image on disposable PostgreSQL. Production installation,
+real provider readiness and exact merged workflow enrollment remain pending before
+dispatch. Preserve the existing deployment and
 historical package access. Obtain owner approval for the concrete #139 release
 and the separate preserving deployment before #140 live rollout.
 
