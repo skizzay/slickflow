@@ -8,9 +8,9 @@ on:
         required: true
         type: choice
         default: probe
-        options: [probe, deploy]
+        options: [probe, preserve]
       release:
-        description: Approved release ID (required for deploy)
+        description: Approved release ID (required for preserve)
         required: false
         type: string
 permissions:
@@ -43,9 +43,9 @@ jobs:
               [[ -z "$RELEASE_ID" ]] || { echo 'Probe does not accept a release' >&2; exit 2; }
               exec /usr/local/bin/slickflow-deploy probe
               ;;
-            deploy)
+            preserve)
               [[ "$RELEASE_ID" =~ ^[0-9a-f]{32}$ ]] || { echo 'An approved 32-character lowercase hex release ID is required' >&2; exit 2; }
-              exec /usr/local/bin/slickflow-deploy deploy --release "$RELEASE_ID"
+              exec /usr/local/bin/slickflow-deploy preserve --release "$RELEASE_ID"
               ;;
             *) echo 'Unsupported maintenance action' >&2; exit 2 ;;
           esac
