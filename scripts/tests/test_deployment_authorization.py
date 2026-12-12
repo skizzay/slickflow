@@ -199,6 +199,17 @@ class DeploymentAuthorizationTest(unittest.TestCase):
         with self.assertRaisesRegex(verifier.Rejected, "dispatch identity differs"):
             authorization.verify_dispatch(self.broker.dispatch(RELEASE), workflow, 77)
 
+    def test_main_readback_accepts_provider_metadata_but_requires_exact_commit(self):
+        response = {"ref": verifier.REF, "url": "https://api.github.com/synthetic/ref",
+                    "object": {"sha": SHA, "type": "commit", "url": "https://api.github.com/synthetic/commit"}}
+        with patch.object(authorization, "github", return_value=response):
+            authorization.verify_main_revision(SHA)
+        for field, value in (("sha", "9" * 40), ("type", "tag")):
+            with self.subTest(field=field), patch.object(authorization, "github", return_value={
+                    **response, "object": response["object"] | {field: value}}):
+                with self.assertRaisesRegex(verifier.Rejected, "not the current exact main"):
+                    authorization.verify_main_revision(SHA)
+
     def test_new_publication_attempt_after_reverification_denies(self):
         self.publication_readback.return_value["run_attempt"] = 2
         with self.patches()[0], self.patches()[1], self.patches()[2], self.patches()[3]:
