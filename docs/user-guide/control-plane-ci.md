@@ -186,6 +186,9 @@ path. The independently authenticated receipt can attest to separate prior
 approval or owner review expressed through manual merge; the latter uses the
 provider merge timestamp and requires explicit exact-head review attestation.
 The selected approval method is retained in candidate integration evidence.
+Historical native-run binding comes from the authenticated receipt, exact run
+head/branch/event/attempt and required Actions check suite. The run API's live
+PR associations can change when a branch is reused and are not historical proof.
 Neither path waives historical/current protection, native checks or receipt-pin
 authentication. The source checkout must match the verifier's reviewed workflow,
 publication code, OpenBao adapter, registry binding implementation and
