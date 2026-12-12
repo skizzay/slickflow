@@ -153,6 +153,52 @@ class DeploymentAuthorizationTest(unittest.TestCase):
         with self.patches()[0], self.patches()[1], self.patches()[2], self.patches()[3]:
             self.assertEqual(self.execute(), self.broker.pin)
 
+    def test_separate_workflow_pin_keeps_artifact_and_dispatch_identities_distinct(self):
+        workflow = "9" * 40
+        self.policy["workflow_revision"] = workflow
+        raw = json.dumps(self.policy, sort_keys=True).encode()
+        broker = Broker(raw)
+        broker.policy_record = self.policy
+        broker.enrollment = lambda: Broker.enrollment(self.broker) | {"workflow_sha": workflow}
+        broker.dispatch = lambda release: Broker.dispatch(self.broker, release) | {"workflow_sha": workflow}
+        with self.patches()[0], self.patches()[1] as enrollment, self.patches()[2] as dispatch, \
+                self.patches()[3] as main, patch.object(authorization, "verify_workflow_source") as source:
+            self.assertEqual(self.execute(policy_bytes=raw, broker=broker), broker.pin)
+            enrollment.assert_called_once_with(workflow, self.policy["workflow_sha256"])
+            source.assert_called_once_with(SHA, workflow)
+            dispatch.assert_called_once_with(broker.dispatch(RELEASE), workflow, 77)
+            main.assert_called_once_with(workflow)
+            self.assertEqual(self.publication_readback.return_value["head_sha"], SHA)
+
+    def test_later_workflow_requires_release_workflow_bytes_and_source_ancestry(self):
+        workflow = "9" * 40
+        comparison = {"status": "ahead", "base_commit": {"sha": SHA}, "merge_base_commit": {"sha": SHA}}
+        with patch.object(authorization, "verified_file") as file, \
+                patch.object(authorization, "github", return_value=comparison) as github:
+            authorization.verify_workflow_source(SHA, workflow)
+            file.assert_called_once_with(authorization.WORKFLOW, SHA)
+            github.assert_called_once_with(f"{verifier.API}/compare/{SHA}...{workflow}?per_page=1")
+        for change in ({"status": "diverged"}, {"status": "behind"},
+                       {"base_commit": {"sha": workflow}}, {"merge_base_commit": {"sha": workflow}}):
+            with self.subTest(change=change), patch.object(authorization, "verified_file"), \
+                    patch.object(authorization, "github", return_value=comparison | change):
+                with self.assertRaisesRegex(verifier.Rejected, "not an ancestor"):
+                    authorization.verify_workflow_source(SHA, workflow)
+        with patch.object(authorization, "verified_file", side_effect=verifier.Rejected("changed workflow")), \
+                patch.object(authorization, "github") as github:
+            with self.assertRaisesRegex(verifier.Rejected, "changed workflow"):
+                authorization.verify_workflow_source(SHA, workflow)
+            github.assert_not_called()
+
+    def test_dispatch_and_main_reject_artifact_revision_as_workflow_pin(self):
+        workflow = "9" * 40
+        with patch.object(authorization, "github", return_value={
+                "ref": verifier.REF, "object": {"sha": SHA, "type": "commit"}}):
+            with self.assertRaisesRegex(verifier.Rejected, "not the current exact main"):
+                authorization.verify_main_revision(workflow)
+        with self.assertRaisesRegex(verifier.Rejected, "dispatch identity differs"):
+            authorization.verify_dispatch(self.broker.dispatch(RELEASE), workflow, 77)
+
     def test_new_publication_attempt_after_reverification_denies(self):
         self.publication_readback.return_value["run_attempt"] = 2
         with self.patches()[0], self.patches()[1], self.patches()[2], self.patches()[3]:
