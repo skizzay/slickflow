@@ -289,8 +289,14 @@ previous registration and observed runtime, and the exact bootstrap plan. The
 validator reruns release selection, reads the checked-in recipes at the approved
 configuration revision, compares the active enrolled workflow bytes and main
 revision, and checks the authenticated deployment run and attempt against GitHub.
-The first transition uses the same reviewed main commit for the artifact source
-and workflow enrollment. The broker independently requires owner approval and
+The policy independently pins the approved artifact source and current-main
+workflow enrollment. An older artifact source must be an ancestor of the workflow
+revision, with identical deployment workflow bytes at both revisions and the
+approved workflow digest. Enrollment, authenticated dispatch and final main
+readback use the workflow revision; publication/candidate re-verification uses
+the original artifact revision. Different workflow bytes require a newly reviewed
+compatible release. Main advancement requires a new exact workflow pin and owner
+policy review, never a wildcard or automatic pin update. The broker independently requires owner approval and
 admission for execution.
 
 The broker also verifies both consumer pulls, compatible initialized database,

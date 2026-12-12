@@ -49,10 +49,15 @@ The administrator enrolls the reviewed
 `.github/workflows/deploy-control-plane.yaml` path with exact repository and owner
 IDs, `refs/heads/main`, protected environment and merged revision. Verify the
 enrolled rule and GitHub workflow bytes after reviewed main integration. Use the
-same reviewed main commit for the first eligible artifact release and deployment
-workflow pin. The policy carries the artifact revision and workflow revision
-as separate fields. An advanced main or changed workflow requires a new review,
-publication and enrollment for this transition. Wildcards, PR heads, story
+reviewed artifact source and independently approved current-main deployment
+workflow revision as separate exact policy fields. An older approved main release
+may use a later workflow revision only when the source is its ancestor and the
+deployment workflow bytes are identical at both revisions and match the approved
+workflow digest. Dispatch and installed enrollment bind the workflow revision;
+publication and candidate checks bind the artifact revision. A changed main pin
+requires policy review and exact enrollment again. Changed deployment workflow
+bytes require a newly reviewed compatible release; they cannot be admitted by
+this older-release path. Wildcards, PR heads, story
 branches and Epic branches are ineligible. The earlier enrollment belongs to
 the initial rollout and authorizes no #140 operation.
 
