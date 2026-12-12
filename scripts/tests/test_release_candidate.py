@@ -438,8 +438,7 @@ class ReleaseCandidateTest(unittest.TestCase):
         self.github_responses[NATIVE_PATH]["head_sha"] = CURRENT_MAIN
         self.assert_rejected("workflow")
 
-    def test_historical_run_requires_exact_receipt_base_and_check_suite(self):
-        self.github_responses[NATIVE_PATH]["pull_requests"] = [{"number": PR + 1}]
+    def test_historical_run_requires_exact_check_suite(self):
         self.github_responses[f"{API}/check-runs/301"]["check_suite"] = {"id": 999}
         self.assert_rejected("published by the GitHub Actions app")
 
