@@ -61,6 +61,18 @@ def verify_enrollment(revision, workflow_digest):
     return identifier(workflow.get("id"), "GitHub did not identify the deployment workflow.")
 
 
+def verify_workflow_source(source_revision, workflow_revision):
+    """Permit a later main workflow only with the release's exact workflow bytes."""
+    if source_revision == workflow_revision:
+        return
+    verified_file(WORKFLOW, source_revision)
+    comparison = github(f"{API}/compare/{source_revision}...{workflow_revision}?per_page=1")
+    message = "The approved artifact source is not an ancestor of the pinned deployment workflow."
+    require(comparison.get("status") == "ahead", message)
+    expect(comparison.get("base_commit"), {"sha": source_revision}, message)
+    expect(comparison.get("merge_base_commit"), {"sha": source_revision}, message)
+
+
 def verify_main_revision(revision):
     expect(github(f"{API}/git/ref/heads/main"), {
         "ref": REF, "object": {"sha": revision, "type": "commit"},
@@ -149,8 +161,7 @@ def _authorize(release_id, policy_bytes, candidate_bytes, receipt_path, registry
                 ("source_revision", "configuration_revision", "workflow_revision")),
             "Deployment policy requires exact source, configuration and workflow revisions.")
     revision = policy["source_revision"]
-    require(revision == policy["workflow_revision"],
-            "This transition requires release and workflow enrollment from the same reviewed main revision.")
+    workflow_revision = policy["workflow_revision"]
     check_approval(approval, pin, policy, now())
 
     registry = Registry.parse(registry_binding)
@@ -180,10 +191,11 @@ def _authorize(release_id, policy_bytes, candidate_bytes, receipt_path, registry
 
     expect(broker.enrollment(), {
         "repository": REPOSITORY, "repository_id": REPOSITORY_ID, "repository_owner_id": OWNER_ID,
-        "workflow_ref": WORKFLOW_REF, "workflow_sha": revision, "workflow_sha256": policy["workflow_sha256"],
+        "workflow_ref": WORKFLOW_REF, "workflow_sha": workflow_revision, "workflow_sha256": policy["workflow_sha256"],
         "environment": ENVIRONMENT,
     }, "The installed deployment enrollment does not match the exact reviewed main workflow.")
-    workflow_id = verify_enrollment(revision, policy["workflow_sha256"])
+    workflow_id = verify_enrollment(workflow_revision, policy["workflow_sha256"])
+    verify_workflow_source(revision, workflow_revision)
 
     readiness = broker.readiness(release_id)
     expect(readiness, {
@@ -203,11 +215,11 @@ def _authorize(release_id, policy_bytes, candidate_bytes, receipt_path, registry
     expect(readiness, {"previous_runtime": previous}, "The observed previous runtime differs from the approved identity.")
 
     # Read current run, main and approval state before the broker advances.
-    verify_dispatch(broker.dispatch(release_id), revision, workflow_id)
+    verify_dispatch(broker.dispatch(release_id), workflow_revision, workflow_id)
     latest = github(f"{API}/actions/runs/{run_id}")
     require(verify_workflow_run(latest, run_id, fresh["workflow_id"], revision, "main", (fresh["event"],)) == attempt,
             "The approved publication attempt changed during deployment authorization.")
-    verify_main_revision(revision)
+    verify_main_revision(workflow_revision)
     checked_at = now()
     observed_at = instant(readiness.get("observed_at"))
     require(timedelta() <= checked_at - observed_at <= MAX_READINESS_AGE,
