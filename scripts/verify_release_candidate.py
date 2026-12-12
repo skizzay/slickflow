@@ -262,13 +262,10 @@ def verify_integration(receipt, workflow_id):
     current = verify_workflow_run(native, native_run_id, workflow_id, head, branch, ("pull_request",))
     require(current == native_attempt,
             "The approved PR checks are no longer the run's current attempt. Reconcile the integration evidence.")
-    associated_prs = native["pull_requests"]
-    require(isinstance(associated_prs, list), "GitHub returned invalid PR associations for native checks.")
-    if associated_prs:
-        approved = [item for item in associated_prs if item.get("number") == pr_number]
-        require(len(approved) == 1, "GitHub's PR association conflicts with the owner receipt.")
-        expect(approved[0]["base"], {"ref": "main", "sha": base}, "GitHub's PR check base conflicts with the receipt.")
-        expect(approved[0]["head"], {"ref": branch, "sha": head}, "GitHub's PR check head conflicts with the receipt.")
+    # Actions pull_requests is a live branch association, not historical evidence:
+    # reusing an epic ref can attach a later PR to an unchanged older run.
+    # The authenticated receipt binds the historical run/base; exact run head,
+    # branch, event, attempt, check suite and owner-merged parents are verified.
     jobs = verify_jobs(native_run_id, native_attempt, head, branch, publication=False)
     suite_id = identifier(native.get("check_suite_id"), "GitHub did not identify the PR check suite.")
     approved_at = instant(receipt["approved_at"])

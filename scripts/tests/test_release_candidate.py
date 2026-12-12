@@ -425,9 +425,22 @@ class ReleaseCandidateTest(unittest.TestCase):
         self.github_responses = deepcopy(original)
         self.github_responses[PR_JOBS]["jobs"][0]["completed_at"] = BUILD_COMPLETE
         self.assert_rejected("approval predates the successful native PR checks")
-        self.github_responses = deepcopy(original)
-        self.github_responses[NATIVE_PATH]["pull_requests"] = [{"number": PR + 1}]
-        self.assert_rejected("PR association conflicts with the owner receipt")
+
+    def test_reused_epic_branch_live_pr_associations_are_not_historical_evidence(self):
+        self.manual_merge_receipt()
+        self.github_responses[NATIVE_PATH]["pull_requests"] = [{
+            "number": PR + 1, "base": {"ref": "main", "sha": SOURCE},
+            "head": {"ref": PR_BRANCH, "sha": CURRENT_MAIN},
+        }]
+        status, stdout, stderr = self.cli()
+        self.assertEqual((status, stderr), (0, ""))
+        self.assertEqual(json.loads(stdout)["integration"]["pull_request"], f"{WEB}/pull/{PR}")
+        self.github_responses[NATIVE_PATH]["head_sha"] = CURRENT_MAIN
+        self.assert_rejected("workflow")
+
+    def test_historical_run_requires_exact_check_suite(self):
+        self.github_responses[f"{API}/check-runs/301"]["check_suite"] = {"id": 999}
+        self.assert_rejected("published by the GitHub Actions app")
 
     def test_failed_incomplete_or_partially_rerun_workflow_is_rejected(self):
         run = self.github_responses[RUN_PATH]

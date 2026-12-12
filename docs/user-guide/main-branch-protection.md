@@ -113,7 +113,11 @@ Historical protection, explicit approval and the association of the native
 checks with the reviewed base are owner attestations bound by this pin. The
 verifier corroborates the exact merge commit, its parents, the final PR head,
 the merge actor and time, and the GitHub Actions native checks on the exact head.
-GitHub may omit the PR association on an Actions run. A live protection readback
+GitHub may omit the PR association on an Actions run or replace it with a
+later PR when the same branch is reused. That live association is not historical
+evidence and does not override the authenticated receipt. The verifier requires
+the historical run ID/current attempt, exact head/branch/event and required
+check suite/app identity, and corroborates the original PR and merge parents. A live protection readback
 confirms the current policy, and the pinned pre-merge and post-merge readbacks
 record its state at integration. A previously unrecorded integration requires
 owner reconciliation before release selection. This receipt is separate from
