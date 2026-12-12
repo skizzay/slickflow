@@ -67,7 +67,8 @@ and actual main policy readback are separate pieces of evidence.
 
 Before integration, the owner runs the protection verifier, verifies the exact
 PR head, then-current main base and successful native check attempt, and
-records explicit approval. After the manual merge, the owner reruns the
+records explicit approval, either separately before merge or through the owner's
+manual merge of that exact reviewed head. After the manual merge, the owner reruns the
 protection verifier and retains the GitHub merge commit and time. Reconcile
 any intervening policy changes or emergency exception before supplying evidence
 for a release.
@@ -78,12 +79,27 @@ owner retains one small JSON object with these fields:
 | Fields | Evidence |
 |---|---|
 | `schema_version`, `repository`, `ref`, `owner_id` | Schema version 2, `skizzay/slickflow`, `refs/heads/main`, and numeric GitHub owner ID |
-| `pr_number`, `head_sha`, `base_sha`, `approved_at` | Numeric PR number, full approved head and base commits, and UTC time of explicit owner approval |
+| `pr_number`, `head_sha`, `base_sha`, `approved_at` | Numeric PR number, full approved head and base commits, and UTC time of explicit owner approval (the provider merge time for manual-merge approval) |
+| `approval_method`, `owner_reviewed_head` | Optional method `prior_owner_approval` (default), or `owner_manual_merge` with boolean `owner_reviewed_head` equal to true, attesting that the owner reviewed and approved the exact head through manual merge |
 | `native_run_id`, `native_attempt` | Numeric GitHub PR run ID and current attempt whose native jobs succeeded for the reviewed integration |
 | `policy_revision`, `premerge_protection`, `postmerge_protection` | Full approved policy Git commit and the protection verifier's complete JSON readbacks from before approval and after the merge |
 | `protection_continuous_through_merge` | True when the owner verifies that the policy remained in effect from the pre-merge readback through the manual merge |
 | `merge_sha`, `merged_at`, `configuration_revision` | Full GitHub merge commit, provider merge time in UTC, and full Git revision of the reviewed configuration |
 | `registry_binding_sha256` | Approved SHA-256 binding digest from [private registry configuration](control-plane-ci.md#registry-access-and-reruns) |
+
+For separate prior approval, the approval time must precede the merge. For
+owner manual-merge approval, it must equal GitHub's recorded merge time; no
+separate earlier timestamp is inferred or required. This method requires the
+owner's explicit review attestation in the independently authenticated receipt.
+An automated merge or merge actor alone does not establish that attestation.
+Both methods require successful exact-head native checks no later than approval,
+pre-approval protection readback, post-merge readback and continuous protection.
+The verifier corroborates the owner's numeric identity, exact head, two-parent
+merge and provider merge time. Candidate integration evidence records the
+selected approval method. Missing methods retain the strict prior-approval rule;
+unknown methods, missing review attestation and mismatched merge times fail.
+If historical evidence is incomplete, disclose the limitation and reconcile it
+with the owner; do not manufacture historical timestamps or readback records.
 
 Use ISO 8601 UTC timestamps ending in `Z` or `+00:00` and keep the original
 receipt bytes. The owner provides their SHA-256 digest through an authenticated
@@ -97,7 +113,11 @@ Historical protection, explicit approval and the association of the native
 checks with the reviewed base are owner attestations bound by this pin. The
 verifier corroborates the exact merge commit, its parents, the final PR head,
 the merge actor and time, and the GitHub Actions native checks on the exact head.
-GitHub may omit the PR association on an Actions run. A live protection readback
+GitHub may omit the PR association on an Actions run or replace it with a
+later PR when the same branch is reused. That live association is not historical
+evidence and does not override the authenticated receipt. The verifier requires
+the historical run ID/current attempt, exact head/branch/event and required
+check suite/app identity, and corroborates the original PR and merge parents. A live protection readback
 confirms the current policy, and the pinned pre-merge and post-merge readbacks
 record its state at integration. A previously unrecorded integration requires
 owner reconciliation before release selection. This receipt is separate from

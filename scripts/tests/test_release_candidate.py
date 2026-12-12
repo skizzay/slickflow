@@ -267,6 +267,7 @@ class ReleaseCandidateTest(unittest.TestCase):
         self.assertEqual((status, stderr), (0, ""))
         record = json.loads(stdout)
         self.assertEqual(record["schema_version"], 2)
+        self.assertEqual(record["integration"]["approval_method"], "prior_owner_approval")
         self.assertEqual(record["registry_binding_sha256"], PIN)
         self.assertEqual(record["repository"], "skizzay/slickflow")
         self.assertEqual(record["ref"], "refs/heads/main")
@@ -331,6 +332,69 @@ class ReleaseCandidateTest(unittest.TestCase):
                                      else "does not bind this exact integration")
         self.check_current_protection.assert_not_called()
 
+    def manual_merge_receipt(self):
+        self.receipt.update(approval_method="owner_manual_merge", owner_reviewed_head=True, approved_at=MERGED)
+        self.enroll_fixture_receipt()
+
+    def test_owner_manual_merge_is_an_authenticated_approval_event(self):
+        self.manual_merge_receipt()
+        status, stdout, stderr = self.cli()
+        self.assertEqual((status, stderr), (0, ""))
+        record = json.loads(stdout)
+        self.assertEqual(record["integration"]["approval_method"], "owner_manual_merge")
+        self.assertEqual(record["integration"]["approved_at"], MERGED)
+        self.assertEqual(record["integration"]["trusted_receipt_digest"], self.pin)
+
+    def test_manual_merge_requires_explicit_attestation_and_exact_time(self):
+        for field, value in (("owner_reviewed_head", False), ("owner_reviewed_head", 1),
+                             ("owner_reviewed_head", None), ("approved_at", APPROVED),
+                             ("approved_at", POST_MERGE_READBACK)):
+            with self.subTest(field=field, value=value):
+                self.manual_merge_receipt()
+                self.receipt[field] = value
+                self.enroll_fixture_receipt()
+                self.assert_rejected("Manual merge approval requires")
+
+    def test_manual_merge_rejects_missing_attestation_and_checks_completed_after_merge(self):
+        self.manual_merge_receipt()
+        del self.receipt["owner_reviewed_head"]
+        self.enroll_fixture_receipt()
+        self.assert_rejected("Manual merge approval requires")
+        self.manual_merge_receipt()
+        self.github_responses[PR_JOBS]["jobs"][0]["completed_at"] = POST_MERGE_READBACK
+        self.assert_rejected("approval predates the successful native PR checks")
+
+    def test_unknown_approval_method_is_rejected(self):
+        self.receipt["approval_method"] = "automatic_merge"
+        self.enroll_fixture_receipt()
+        self.assert_rejected("supported owner approval method")
+
+    def test_manual_merge_does_not_bypass_provider_or_check_evidence(self):
+        self.manual_merge_receipt()
+        original = deepcopy(self.github_responses)
+        for path, field, value, message in (
+            (f"{API}/pulls/{PR}", "merged_by", {"id": 12000, "type": "User"}, "owner-merged"),
+            (f"{API}/pulls/{PR}", "merged_at", APPROVED, "owner-merged"),
+            (f"{API}/pulls/{PR}", "head", {"sha": BASE, "repo": REPO}, "owner-merged"),
+            (f"{API}/git/commits/{SOURCE}", "parents", [{"sha": BASE}, {"sha": CONFIGURATION}], "two parents"),
+            (PR_JOBS, "jobs", [], "incomplete list of jobs"),
+        ):
+            with self.subTest(field=field):
+                self.github_responses = deepcopy(original)
+                self.github_responses[path][field] = value
+                self.assert_rejected(message)
+
+    def test_manual_merge_keeps_protection_and_trusted_pin_requirements(self):
+        self.manual_merge_receipt()
+        self.receipt["protection_continuous_through_merge"] = False
+        self.enroll_fixture_receipt()
+        self.assert_rejected("does not bind this exact integration")
+        self.manual_merge_receipt()
+        self.receipt["protection_continuous_through_merge"] = True
+        self.enroll_fixture_receipt()
+        self.receipt_path.write_text("{}")
+        self.assert_rejected("does not match its trusted pin")
+
     def test_required_source_update_cannot_be_proved_by_ancestry_or_current_policy(self):
         original = deepcopy(self.github_responses)
         for path, field, replacement, message in (
@@ -361,9 +425,22 @@ class ReleaseCandidateTest(unittest.TestCase):
         self.github_responses = deepcopy(original)
         self.github_responses[PR_JOBS]["jobs"][0]["completed_at"] = BUILD_COMPLETE
         self.assert_rejected("approval predates the successful native PR checks")
-        self.github_responses = deepcopy(original)
-        self.github_responses[NATIVE_PATH]["pull_requests"] = [{"number": PR + 1}]
-        self.assert_rejected("PR association conflicts with the owner receipt")
+
+    def test_reused_epic_branch_live_pr_associations_are_not_historical_evidence(self):
+        self.manual_merge_receipt()
+        self.github_responses[NATIVE_PATH]["pull_requests"] = [{
+            "number": PR + 1, "base": {"ref": "main", "sha": SOURCE},
+            "head": {"ref": PR_BRANCH, "sha": CURRENT_MAIN},
+        }]
+        status, stdout, stderr = self.cli()
+        self.assertEqual((status, stderr), (0, ""))
+        self.assertEqual(json.loads(stdout)["integration"]["pull_request"], f"{WEB}/pull/{PR}")
+        self.github_responses[NATIVE_PATH]["head_sha"] = CURRENT_MAIN
+        self.assert_rejected("workflow")
+
+    def test_historical_run_requires_exact_check_suite(self):
+        self.github_responses[f"{API}/check-runs/301"]["check_suite"] = {"id": 999}
+        self.assert_rejected("published by the GitHub Actions app")
 
     def test_failed_incomplete_or_partially_rerun_workflow_is_rejected(self):
         run = self.github_responses[RUN_PATH]

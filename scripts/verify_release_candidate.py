@@ -170,9 +170,16 @@ def read_receipt(path, pin, revision, configuration_revision, registry):
     before, after = readback_times
     approved_at = instant(receipt["approved_at"])
     merged_at = instant(receipt["merged_at"])
+    method = receipt.get("approval_method", "prior_owner_approval")
+    require(method in ("prior_owner_approval", "owner_manual_merge"),
+            "The receipt requires a supported owner approval method.")
+    if method == "owner_manual_merge":
+        require(receipt.get("owner_reviewed_head") is True and approved_at == merged_at,
+                "Manual merge approval requires explicit owner review attestation and the exact merge time.")
     require(
-        before <= approved_at < merged_at <= after <= datetime.now(timezone.utc),
-        "The receipt must show policy readback, owner approval, merge and repeat readback in that order.",
+        before <= approved_at and merged_at <= after <= datetime.now(timezone.utc)
+        and (approved_at == merged_at if method == "owner_manual_merge" else approved_at < merged_at),
+        "The receipt must show pre-approval protection readback, approval before merge (or at merge for owner_manual_merge), and post-merge readback.",
     )
     return receipt
 
@@ -255,13 +262,10 @@ def verify_integration(receipt, workflow_id):
     current = verify_workflow_run(native, native_run_id, workflow_id, head, branch, ("pull_request",))
     require(current == native_attempt,
             "The approved PR checks are no longer the run's current attempt. Reconcile the integration evidence.")
-    associated_prs = native["pull_requests"]
-    require(isinstance(associated_prs, list), "GitHub returned invalid PR associations for native checks.")
-    if associated_prs:
-        approved = [item for item in associated_prs if item.get("number") == pr_number]
-        require(len(approved) == 1, "GitHub's PR association conflicts with the owner receipt.")
-        expect(approved[0]["base"], {"ref": "main", "sha": base}, "GitHub's PR check base conflicts with the receipt.")
-        expect(approved[0]["head"], {"ref": branch, "sha": head}, "GitHub's PR check head conflicts with the receipt.")
+    # Actions pull_requests is a live branch association, not historical evidence:
+    # reusing an epic ref can attach a later PR to an unchanged older run.
+    # The authenticated receipt binds the historical run/base; exact run head,
+    # branch, event, attempt, check suite and owner-merged parents are verified.
     jobs = verify_jobs(native_run_id, native_attempt, head, branch, publication=False)
     suite_id = identifier(native.get("check_suite_id"), "GitHub did not identify the PR check suite.")
     approved_at = instant(receipt["approved_at"])
@@ -416,6 +420,7 @@ def verify_candidate(run_id, revision, configuration_revision, receipt_path, pin
             "head_sha": receipt["head_sha"],
             "base_sha": receipt["base_sha"],
             "owner_id": OWNER_ID,
+            "approval_method": receipt.get("approval_method", "prior_owner_approval"),
             "approved_at": receipt["approved_at"],
             "merged_at": receipt["merged_at"],
             "native_run_id": receipt["native_run_id"],
