@@ -355,7 +355,7 @@ class ReleaseCandidateTest(unittest.TestCase):
                 self.enroll_fixture_receipt()
                 self.assert_rejected("Manual merge approval requires")
 
-    def test_manual_merge_requires_missing_attestation_and_successful_checks_before_merge(self):
+    def test_manual_merge_rejects_missing_attestation_and_checks_completed_after_merge(self):
         self.manual_merge_receipt()
         del self.receipt["owner_reviewed_head"]
         self.enroll_fixture_receipt()

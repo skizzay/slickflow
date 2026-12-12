@@ -179,7 +179,7 @@ def read_receipt(path, pin, revision, configuration_revision, registry):
     require(
         before <= approved_at and merged_at <= after <= datetime.now(timezone.utc)
         and (approved_at == merged_at if method == "owner_manual_merge" else approved_at < merged_at),
-        "The receipt must show policy readback, owner approval, merge and repeat readback in that order.",
+        "The receipt must show pre-approval protection readback, approval before merge (or at merge for owner_manual_merge), and post-merge readback.",
     )
     return receipt
 
