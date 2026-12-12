@@ -74,9 +74,10 @@ def verify_workflow_source(source_revision, workflow_revision):
 
 
 def verify_main_revision(revision):
-    expect(github(f"{API}/git/ref/heads/main"), {
-        "ref": REF, "object": {"sha": revision, "type": "commit"},
-    }, "The deployment workflow pin is not the current exact main revision.")
+    reference = github(f"{API}/git/ref/heads/main")
+    message = "The deployment workflow pin is not the current exact main revision."
+    expect(reference, {"ref": REF}, message)
+    expect(reference.get("object"), {"sha": revision, "type": "commit"}, message)
 
 
 def verify_recipes(policy):
