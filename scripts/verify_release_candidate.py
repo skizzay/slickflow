@@ -170,8 +170,15 @@ def read_receipt(path, pin, revision, configuration_revision, registry):
     before, after = readback_times
     approved_at = instant(receipt["approved_at"])
     merged_at = instant(receipt["merged_at"])
+    method = receipt.get("approval_method", "prior_owner_approval")
+    require(method in ("prior_owner_approval", "owner_manual_merge"),
+            "The receipt requires a supported owner approval method.")
+    if method == "owner_manual_merge":
+        require(receipt.get("owner_reviewed_head") is True and approved_at == merged_at,
+                "Manual merge approval requires explicit owner review attestation and the exact merge time.")
     require(
-        before <= approved_at < merged_at <= after <= datetime.now(timezone.utc),
+        before <= approved_at and merged_at <= after <= datetime.now(timezone.utc)
+        and (approved_at == merged_at if method == "owner_manual_merge" else approved_at < merged_at),
         "The receipt must show policy readback, owner approval, merge and repeat readback in that order.",
     )
     return receipt
@@ -416,6 +423,7 @@ def verify_candidate(run_id, revision, configuration_revision, receipt_path, pin
             "head_sha": receipt["head_sha"],
             "base_sha": receipt["base_sha"],
             "owner_id": OWNER_ID,
+            "approval_method": receipt.get("approval_method", "prior_owner_approval"),
             "approved_at": receipt["approved_at"],
             "merged_at": receipt["merged_at"],
             "native_run_id": receipt["native_run_id"],

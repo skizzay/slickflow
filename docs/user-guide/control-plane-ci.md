@@ -182,7 +182,12 @@ The verifier reconciles the [owner receipt](main-branch-protection.md#release-in
 with GitHub's repository, merged PR, merge parents, main history, native PR checks
 and live protection. It requires a same-repository PR integrated by the owner
 using a two-parent merge commit. Squash and rebase integrations are outside this
-path. The source checkout must match the verifier's reviewed workflow,
+path. The independently authenticated receipt can attest to separate prior
+approval or owner review expressed through manual merge; the latter uses the
+provider merge timestamp and requires explicit exact-head review attestation.
+The selected approval method is retained in candidate integration evidence.
+Neither path waives historical/current protection, native checks or receipt-pin
+authentication. The source checkout must match the verifier's reviewed workflow,
 publication code, OpenBao adapter, registry binding implementation and
 protection policy. The workflow and guard confirm the exact branch ref during publication. GitHub's
 run API returns the short branch name.
