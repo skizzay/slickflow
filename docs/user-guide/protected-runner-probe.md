@@ -4,9 +4,10 @@ The protected broker and fixed launcher originate in
 [#113](https://github.com/skizzay/slickflow/issues/113).
 [#138](https://github.com/skizzay/slickflow/issues/138) prepares the authorization
 and reconciliation contract for the initialized service. The application checks
-are fixture-tested. The private broker composition and isolated migration-image fixtures have
-administrator-reported acceptance. Production installation, real provider readiness
-and exact merged main enrollment remain required before a rollout.
+are fixture-tested. Production enrollment and the owner-authorized v0.1.0
+preserving transition have [live acceptance evidence](../research/control-plane-live-acceptance-140.md).
+Every subsequent operation still requires its own exact policy, current enrollment,
+fresh locked readiness and owner authority.
 GitHub requires the workflow on the default branch before offering dispatch.
 
 ## Workflow and fixed launcher
@@ -92,10 +93,14 @@ approve or bypass that GitHub gate.
 ## Execution and acceptance boundary
 
 The broker holds its database-then-Pi locks through authorization, ingress closure,
-runtime fencing, state verification, the
-[bounded bootstrap removal](control-plane-hosting.md#preserving-transition-to-a-workflow-free-service),
-registration promotion and replacement runtime verification. Rotation shares these
-locks. Accepted operations remain supervised across runner loss. Failure leaves the
+runtime fencing, state verification,
+[bounded bootstrap removal](control-plane-hosting.md#preserving-transition-to-a-workflow-free-service)
+and database preservation checks. The installed preserving worker ends at a verified
+stopped target. Runtime activation/registration and receipt reopening require
+explicit supervised continuations under the same maintenance controls; a successful
+Actions database transition alone does not establish a healthy running service.
+The v0.1.0 activation, restart and receipt acceptance are recorded separately.
+Rotation shares these locks. Accepted operations remain supervised across runner loss. Failure leaves the
 affected runtime stopped, ingress closed and fences retained for trusted
 reconciliation. A durable operation record binds the approved policy and plan to
 the original preservation fingerprint before removal. A fresh readback can
@@ -130,8 +135,9 @@ is closed; do not replay it against the now-initialized database.
 
 Runner admission is manual per approved run and attempt. The
 [receipt-only configuration](github-webhooks.md#hosted-receipt-only-configuration-114)
-is now active on the existing runtime. The first eligible main deployment still
-requires independent #139 publication verification, exact enrollment and separate
-[#140](https://github.com/skizzay/slickflow/issues/140) approval and acceptance.
+is active on the approved v0.1.0 runtime. Verified main publication (#139),
+exact enrollment and owner-authorized preserving deployment/activation (#140)
+have operational acceptance evidence. Controlled restart and positive/negative
+signed delivery acceptance are recorded in the linked live acceptance record.
 Record only sanitized revision and digest evidence, run identities, final
 operation phase and acceptance results.

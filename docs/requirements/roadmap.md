@@ -30,9 +30,13 @@ registering a workflow or starting work. Keep execution disabled.
 
 The [workflow-free runtime](../architecture/control-plane-persistence.md#workflow-free-startup)
 supports normal startup and restart with zero registered workflows and preserves
-retained data and history. Goal 1 live acceptance still requires verification
-of both the application registry and the Flowable definition inventory alongside
-service health. See the [live inventory and preservation decision](control-plane-deployment.md#goal-1-workflow-inventory-and-preservation)
+retained data and history. Goal 1 operational acceptance is recorded for v0.1.0:
+health and independently empty application/engine inventories, controlled restart
+and signed GitHub receipt/classification passed. See the
+[acceptance record](../research/control-plane-live-acceptance-140.md) for evidence
+and limits. Reviewed documentation integration and owner final Epic acceptance
+remain; this record does not auto-close #128. See the
+[live inventory and preservation decision](control-plane-deployment.md#goal-1-workflow-inventory-and-preservation)
 for #137 and the separate rollout gates.
 
 ### Goal 1 delivery breakdown
