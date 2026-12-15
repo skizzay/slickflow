@@ -86,11 +86,13 @@ interface to replace/restart runtime; keep ingress closed until local HMAC and
 classification checks pass. A new release must pass compatibility checks against
 the existing V1 schema and registered workflow before deployment.
 
-The selected public hostname is `webhooks.slickflow.ai`. Live v0.1.0 acceptance includes public authenticated receipt/classification,
+The selected public hostname is `webhooks.slickflow.ai`.
+Live v0.1.0 acceptance includes public authenticated receipt/classification,
 invalid-signature rejection and real GitHub App deliveries; see the
 [acceptance record](../research/control-plane-live-acceptance-140.md).
 DNS, trusted HTTPS, origin restrictions and rate limiting remain administrator
-responsibilities; the Compose overlay alone does not establish those controls. Before exposure, allow only POST `/webhooks/github`, deny other
+responsibilities; the Compose overlay alone does not establish those controls.
+Before exposure, allow only POST `/webhooks/github`, deny other
 public paths (including health), preserve raw body bytes and signature/delivery/
 event headers, enforce the 1 MiB limit and verify rate-limit responses. Keep
 PostgreSQL private and suppress payload/signature logging. Health remains
