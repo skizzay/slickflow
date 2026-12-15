@@ -1,5 +1,10 @@
 # Private control-plane hosting
 
+The current v0.1.0 service has [live acceptance evidence](../research/control-plane-live-acceptance-140.md):
+verified main-built image/source, healthy empty workflow registry, controlled
+restart and authenticated public webhook receipt/classification. Execution stays
+disabled. Historical initial-rollout evidence below does not authorize replay.
+
 Tracks [#111](https://github.com/skizzay/slickflow/issues/111), under
 [epic #108](https://github.com/skizzay/slickflow/issues/108). Depends on #109,
 merged through [PR #116](https://github.com/skizzay/slickflow/pull/116).
