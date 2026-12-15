@@ -368,10 +368,11 @@ they are not a claim that a bootstrap definition remains installed.
 read-only inventory and preserving transition plan. The owner provided an initial
 query export; SlickFlow subsequently verified the deployed bootstrap resource and
 its stored references directly through the existing database connection. The
-pre-transition registration and deployed resource matched the packaged bootstrap source. No other
-definitions or resources share its deployment, and the inspected domain and engine
-tables contain no dependent work. Operational identities, hashes, counts and the
-exact removal scope remain in the owner-controlled evidence and approval record.
+pre-transition registration and deployed resource matched the packaged bootstrap
+source. No other definitions or resources share its deployment, and the inspected
+domain and engine tables contain no dependent work. Operational identities, hashes,
+counts and the exact removal scope remain in the owner-controlled evidence and
+approval record.
 
 A disposable run of the packaged migrator reproduced the stored V1 and engine
 schema identities. Matching identities do not replace the final release's live
