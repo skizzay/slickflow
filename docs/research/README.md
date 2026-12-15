@@ -2,6 +2,7 @@
 
 Investigations, feasibility experiments, findings and unresolved questions belong here. Distinguish proposed ideas from verified evidence.
 
+- [v0.1.0 live acceptance](control-plane-live-acceptance-140.md) — #140 preserving transition, restart, receipt/classification and evidence limits.
 - [Roadmap consolidation — 2026-11-26](roadmap-reset-2026-11-26.md) — retired issue map and preserved earlier roadmap; active priorities are in requirements.
 - [Initial architecture review](architecture-review-2026-10-13.md)
 - [Issue #18 results and synthesis](issue-18-results.md) — completed and blocked experiments.

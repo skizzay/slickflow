@@ -355,11 +355,20 @@ existing receipt route and accepted data through the admin/operator boundary.
 
 ## Goal 1 workflow inventory and preservation
 
+Current v0.1.0 operational acceptance records zero application registrations and
+engine definitions, preserved transition evidence, a controlled runtime restart
+and signed public receipt/classification with execution disabled. See the
+[dated acceptance record](../research/control-plane-live-acceptance-140.md) and
+[owner summary](https://github.com/skizzay/slickflow/issues/140#issuecomment-7722805312).
+The scoped bootstrap removal is complete and must not be replayed. The following
+original-state checks define the guarded transition/reconciliation contract;
+they are not a claim that a bootstrap definition remains installed.
+
 [Story #137](https://github.com/skizzay/slickflow/issues/137) supplies the tested
 read-only inventory and preserving transition plan. The owner provided an initial
 query export; SlickFlow subsequently verified the deployed bootstrap resource and
 its stored references directly through the existing database connection. The
-registration and deployed resource match the packaged bootstrap source. No other
+pre-transition registration and deployed resource matched the packaged bootstrap source. No other
 definitions or resources share its deployment, and the inspected domain and engine
 tables contain no dependent work. Operational identities, hashes, counts and the
 exact removal scope remain in the owner-controlled evidence and approval record.
