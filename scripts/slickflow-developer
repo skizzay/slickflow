@@ -1,4 +1,0 @@
-#!/usr/bin/env bash
-set -euo pipefail
-root="$(cd "$(dirname "$0")/.." && pwd)"
-exec "${JAVA_HOME:+$JAVA_HOME/bin/}java" -jar "$root/developer-authoring/target/developer-authoring-0.1.0-SNAPSHOT.jar" "$@"

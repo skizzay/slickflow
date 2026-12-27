@@ -2,7 +2,7 @@
 
 System structure, component boundaries, contracts and design decisions belong here.
 
-- [Trusted workstation authoring](overview.md#trusted-workstation-authoring) — local GitHub App authoring boundary, separate from control-plane execution and secrets.
+- [Reusable development agent](overview.md#reusable-development-agent) — Codex role, invocation-selected model, project context and trusted tool boundary.
 
 - [Architecture overview](overview.md) — control/execution boundaries; default epic/story branches return to their bases, with explicitly instructed release-staging exceptions.
 

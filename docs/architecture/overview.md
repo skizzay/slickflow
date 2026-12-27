@@ -59,12 +59,13 @@ Codex unattended authentication/billing, Copilot review event behavior, branch p
 See [control-plane persistence](control-plane-persistence.md) for
 implemented schema ownership, migration modes, version pins and remaining boundaries.
 
-## Trusted workstation authoring
+## Reusable development agent
 
-The [Developer authoring tool](../user-guide/developer-authoring.md) is a separate
-local Spring CLI, outside the running control plane and its credentials. It binds
-nonsecret settings through Spring properties, authenticates with a dedicated
-OpenBao AppRole and uses short-lived GitHub installation tokens for story
-branches/commits and PRs. It has no merge operation or workflow execution role.
-Live owner-review/update rules and owner declarations gate authoring mutations.
-Enabling its machine identity is not enabling unattended orchestration.
+The [Codex developer role](../user-guide/developer-agent.md) takes its task,
+workspace and selected model from the caller, with development steps supplied by
+the project. Publishing changes is an authorized tool capability; repository
+credentials and owner policies do not belong in the shared agent definition.
+Current development sessions use Codex directly. Workflow invocation of that role
+remains execution work, separate from registration/activation and human merge
+approval. No additional repository-specific authoring service is required by this
+boundary.

@@ -131,15 +131,14 @@ preserves the retired issue map and earlier roadmap. Closed superseded issues ar
 not completed-feature evidence. Existing architecture/contract documents describe
 implemented capabilities or longer-term proposed design, not extra active Epics.
 
-## Trusted development authoring enablement
+## Development agent clarification
 
-Owner-authorized standalone task #175 prepares workstation authoring through the
-SlickFlow Developer App with automatic AppRole authentication and short-lived
-GitHub tokens. It is not lifecycle/execution acceptance and does not advance
-#130. The implementation branch starts at `epic/129` and returns there without
-assuming unmerged #164/PR #174 is a satisfied dependency. Live owner-review rule
-activation starts on Epic branches after pending owner-authored story PRs merge.
-Main retains its existing manual-review/check policy plus the owner-only update
-restriction until CODEOWNERS reaches it through approved integration; extending
-mandatory main reviews earlier would create a bootstrap/self-approval deadlock. Enrollment, readback and a real app-authored PR remain
-separate evidence from fixture tests.
+The owner clarified #175: use the Codex agent from current development sessions
+as a reusable development role, with the model selected when a workflow invokes
+it. Projects own their development steps. The repository-specific workstation
+authoring application is withdrawn from PR #177; authentication prototype evidence
+does not establish acceptance of that design. The
+[developer-agent contract](../user-guide/developer-agent.md) explains the boundary.
+This clarification introduces no new workflow execution or stories and does not
+waive the requirement to complete and accept #129 before starting #130. Human
+review and manual merge approval remain required.
