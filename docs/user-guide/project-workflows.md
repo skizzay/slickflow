@@ -42,6 +42,49 @@ missing initial branch, source-read or authentication capability before building
 against it. Its identity/evidence may stay private. No operator or source change
 is claimed by this planning story.
 
+## How your project engages SlickFlow
+
+This sequence is proposed #129 behavior. The operator enrolls the repository and
+caller grants first; the maintainer then uses an authorized manual client or
+project CI for routine changes. No administrator handoff is needed for each
+version. Every SlickFlow request below requires the caller's scoped access token;
+validation/registration also require SlickFlow's separate source-read access.
+
+```mermaid
+sequenceDiagram
+    actor Maintainer as Project maintainer
+    participant Repo as User project Git repository
+    participant Client as Project CI or manual client
+    participant CP as SlickFlow lifecycle API (proposed)
+    participant DB as SlickFlow durable lifecycle state
+    Note over Client,CP: Prerequisite: repository enrollment and scoped caller access
+    Maintainer->>Repo: Commit workflow bundle
+    Maintainer->>Client: Choose exact source commit and workflow
+    Client->>CP: Validate pinned source
+    CP->>Repo: Read exact committed bundle
+    Repo-->>CP: Source bytes and provenance
+    CP-->>Client: Diagnostics and bundle digest (no registration)
+    Client->>CP: Register source with request identity
+    CP->>Repo: Corroborate and validate exact source independently
+    Repo-->>CP: Source bytes and provenance
+    CP->>DB: Atomically retain immutable version and inert engine definition
+    DB-->>CP: Retained version identity
+    CP-->>Client: Version registered, inactive
+    Client->>CP: Separately activate version with expected revision
+    CP->>DB: Atomically select active version and record outcome
+    CP-->>Client: Active selection and current revision
+    Note over Client,DB: Activation creates no running workflow or dispatched work
+    Maintainer->>Repo: Commit a later definition
+    Note over Repo,DB: Register and explicitly activate again — old versions remain immutable
+```
+
+An HTTP response confirms only its lifecycle operation. To inspect, deactivate,
+unregister or restore, the project uses the same authenticated API boundary; no
+host access or direct database updates are involved. Requests can fail validation,
+authorization or revision checks; the journey below specifies those outcomes and
+safe retries. The architecture guide separately diagrams
+[current webhook receipt and future execution](../architecture/workflow-lifecycle.md#invocation-paths-and-execution-boundary).
+
 ## Lifecycle journey and expected observations
 
 | Step | Project action | Expected result |

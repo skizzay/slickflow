@@ -13,6 +13,84 @@ Host-specific runtime requirements remain in the
 platform constraints belong to execution capability contracts, not lifecycle
 ownership or activation semantics.
 
+## Project and control-plane boundary
+
+This is the proposed #129 interaction boundary, not a report of deployed lifecycle
+endpoints. The user project owns its definition and chooses when to request
+registration or activation; SlickFlow owns authorization and durable lifecycle
+state. The source-read credential and caller access credential are separate.
+
+```mermaid
+flowchart LR
+    subgraph Project["User project — repository and authorized callers"]
+        Author["Maintainer"]
+        Repo["Git repository: pinned workflow bundle"]
+        Client["Project CI or manual API client"]
+        Author -->|commit definition| Repo
+        Author -->|request lifecycle change| Client
+    end
+    Issuer["External identity issuer"]
+    Operator["Platform operator"]
+    subgraph SlickFlow["SlickFlow control plane — proposed #129"]
+        API["Lifecycle HTTP API and authorization"]
+        Source["Repository source adapter"]
+        Validate["Bounded bundle validation"]
+        State["Lifecycle domain and transaction"]
+        Store[("PostgreSQL: versions, activation and engine definitions")]
+        API --> Source
+        Source --> Validate
+        Validate --> State
+        State --> Store
+    end
+    Client -->|obtain scoped access token| Issuer
+    Client -->|authenticated lifecycle request| API
+    Operator -->|enroll repository, trusted ref and grants| API
+    Source -->|read exact commit using scoped source access| Repo
+    API -->|identity, state or diagnostics| Client
+```
+
+The issuer grants access; repository contents never grant authority. Validation
+alone creates no durable workflow registration. Registration retains an inert
+version, and a separate activation request changes future-start eligibility.
+Neither operation starts work. Hosting and project toolchains are outside this
+boundary; SlickFlow's own repository uses the same consumer interface.
+
+## Invocation paths and execution boundary
+
+The solid path below describes today's receipt/classification service. Dashed
+paths describe proposed lifecycle operations (#129) and later execution (#130).
+They are separate invocations: a webhook is not a lifecycle registration request,
+and activation is not a start command. Execution remains disabled today.
+
+```mermaid
+flowchart TD
+    GitHub["GitHub event for a user project"] -->|signed webhook HTTP request| Receipt
+    subgraph Control["SlickFlow control plane"]
+        Receipt["Current: authenticate, persist and classify receipt"]
+        Inbox[("Current durable webhook inbox")]
+        Lifecycle["Proposed #129: lifecycle API"]
+        Active[("Retained definitions and active selection")]
+        Routing["Future #130: authorize and match start or continuation"]
+        Instance["Future #130: independent instance pinned to version"]
+        Receipt --> Inbox
+        Lifecycle -.->|register and separately activate| Active
+        Inbox -.->|future event processing| Routing
+        Active -.->|eligible version for new start| Routing
+        Routing -.->|new start selects version; continuation uses existing pin| Instance
+    end
+    Client["User project: authorized CI or manual lifecycle caller"] -.->|authenticated HTTP request| Lifecycle
+    Manual["User project: authorized manual start caller"] -.->|future declared manual start| Routing
+    Instance -.->|future work dispatch| Performer["Execution plane: authorized activity performer"]
+    Performer -.->|future correlated result for pinned instance| Routing
+```
+
+#130 must define the exact manual-start/result interfaces and implement event
+matching, authorization, idempotency and instance correlation. The arrows do not
+specify runnable endpoints or imply that GitHub executes project workflow bundles.
+New starts select the eligible version atomically; continuations retain their
+instance's version even after activation changes. Multiple instances may share
+one version. No #130 implementation is a prerequisite for #129 acceptance.
+
 ## Core and adapters
 
 | Boundary | Responsibility |
