@@ -24,3 +24,5 @@ The [control-plane deployment contract](control-plane-deployment.md#forgejo-depl
 - [Durable agent proposal](../architecture/durable-agent.md) — Epic [#178](https://github.com/skizzay/slickflow/issues/178), owner-authorized child stories; additional Epic without reprioritizing the three existing delivery goals.
 
 - [Agent implementation plan](agent-implementation-plan.md) — #180–#194 order, native dependencies, epic/story branch bases, Development linkage and verified merge-driven issue closure for #178.
+
+- [Agent operating contract](agent-operating-contract.md) — #180 confirmed requirements, accepted development defaults and unresolved identity/model/hosting/tool decisions; affected capabilities remain unavailable until their gates are resolved.

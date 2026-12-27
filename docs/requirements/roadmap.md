@@ -19,7 +19,8 @@ has owner-authorized child stories #180–#194. The
 [implementation plan](agent-implementation-plan.md) lists their order, dependencies,
 epic/story branch flow, native Development links and merge-driven closure policy.
 Its [architecture](../architecture/durable-agent.md) remains proposed until delivery.
-Operating decisions are tracked in #180; no production operation or final merge
+Operating decisions are tracked in #180's [operating contract](agent-operating-contract.md);
+development defaults are accepted, and no production operation or final merge
 is authorized. Ordering relative to #129/#130 is unchanged: independent agent work
 can proceed, while #193's workflow integration depends on those accepted contracts
 and merged delivery plus required worker capabilities. This additional Epic does

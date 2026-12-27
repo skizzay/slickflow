@@ -3,6 +3,8 @@
 Tracks [Epic #178](https://github.com/skizzay/slickflow/issues/178).
 **Owner authorized story breakdown on 2026-12-27; implementation remains proposed.**
 See the [implementation order and dependencies](../requirements/agent-implementation-plan.md).
+The [operating contract](../requirements/agent-operating-contract.md) records
+confirmed requirements, accepted development defaults and unresolved owner inputs.
 This guide specifies a proposed architecture, not existing endpoints, tables,
 deployment instructions or evidence of recovery. The Epic owns acceptance and
 scope decisions. [Story delivery tooling](../user-guide/agent-story-delivery.md)
@@ -72,6 +74,7 @@ constraints must be made executable with the implementing migration and tests.
 | `session` | ID, project ID, owner issuer/subject, title, workspace ID, OPEN/ARCHIVED status, version, next event sequence, timestamps |
 | `model_profile_revision` | ID, profile key, revision, immutable validated nonsecret configuration, digest, creation time |
 | `run` | ID, session ID, input event sequence, profile revision, instruction/tool-policy revisions, status, next action, checkpoint sequence, version, lease owner/expiry, fence, persisted budgets, optional workflow/job/attempt correlation |
+| `dispatch_admission` | Singleton service-wide admission record, current run reference and version; serializes the initial one-active-run budget across sessions and service instances |
 | `event` | Session ID and sequence, optional run ID, type, payload schema version, bounded JSONB payload or artifact reference, timestamp |
 | `step` | ID, run ID, ordinal, attempt, inference/tool kind, status, exact input manifest reference, result reference, timestamps |
 | `tool_call` | ID, step ID, tool name/version, validated argument reference, stable operation key, execution reference, status, result/evidence reference |
@@ -99,6 +102,12 @@ Required constraints and indexes:
 - A partial unique index permits one nonterminal run per session, including
   paused, waiting-approval and reconciling states. New turns during an active run
   are rejected initially; queued turns and branching conversations are excluded.
+- The singleton dispatch-admission record represents a separate service-wide
+  one-active-run limit. Every service instance uses the same persisted record;
+  instance-selected keys or local semaphores cannot partition or bypass the limit.
+  A nullable current-run reference and version participate in atomic admission,
+  checkpoint and release transactions. Per-session uniqueness does not enforce
+  this service-wide limit.
 - Profile key/revision and command caller/operation/idempotency key are unique.
   Retain command receipts for the documented retry horizon; expired keys must
   fail explicitly rather than silently authorize a second external operation.
@@ -187,8 +196,25 @@ Next action is separate: request inference, dispatch tool, await result or final
 Budgets bound steps, tokens, wall time, tool duration and remediation/retry count;
 persist consumption so restart cannot reset limits.
 
+The accepted initial capacity is one active run across all sessions and instances
+of the agent service. Story #185 must implement atomic admission by locking the
+singleton persisted admission record, checking its current owner and committing
+the selected run's claim/lease/fence with that record in one short transaction.
+Competing dispatchers cannot admit different sessions concurrently. This is a
+proposed enforcement contract, not implemented scheduling behavior.
+
+Queued work consumes no admission slot. A claimed run retains the slot through
+RUNNING, PAUSING and CANCELLING, and while RECONCILING has active or uncertain
+inference, tool execution or external effects. Lease expiry, process failure or
+an unknown outcome never releases it automatically. Release capacity only after
+verified quiescence and the corresponding checkpoint commit. A safely PAUSED or
+WAITING_APPROVAL run may release it once no execution/effect remains outstanding;
+its resume must reacquire service-wide admission. Per-session nonterminal
+uniqueness remains in force even when its service-wide slot is released.
+
 1. Persist user input, queued run, pinned configuration and receipt together.
-2. Claim eligible work in a short transaction with a lease and increasing fence.
+2. Acquire service-wide admission and claim eligible work in one short transaction
+   with a lease and increasing fence.
 3. Assemble and persist an input manifest from instructions, task summary,
    relevant history, recent messages and unresolved tool exchanges.
 4. Call inference outside the transaction. Validate complete output before
@@ -284,9 +310,11 @@ automation. No production database mutation belongs to this planning change.
 
 ## Owner decisions and implementation verification
 
-The owner authorized child stories for the full proposed capability. Story #180
-records unresolved service deployment, ownership, initial models/hardware, capacity,
-tool and retention choices; affected behavior remains blocked until resolved. The
+The owner authorized child stories for the full proposed capability. Story #180's
+[operating contract](../requirements/agent-operating-contract.md) records service
+deployment, ownership, initial models/hardware, capacity, tool and retention
+choices, including the status of each decision; affected behavior remains blocked
+until its corresponding gate is resolved. The
 implementation plan orders independently reviewable outcomes while keeping atomic
 checkpoint/reconciliation invariants with their failure tests. Story branches start
 from the epic branch; final epic integration still requires human approval.
@@ -294,7 +322,9 @@ from the epic branch; final epic integration still requires human approval.
 Implementation must verify isolated PostgreSQL migrations/roles, transactional
 rollback, restart, concurrent claims, stale fences, conflicting replays,
 cross-project access, SSE reconnect/gaps, model-profile pinning/capabilities,
-context reconstruction without caches and workspace loss. Inject crashes before
+context reconstruction without caches and workspace loss. Exercise service-wide
+admission with competing instances and different sessions, retained capacity for
+uncertain effects, safe release and resume reacquisition. Inject crashes before
 and after external dispatch, effect completion and result commit. Test pause,
 cancel/completion races, unknown effects and durable outbox redelivery. Never use
 the live database or secrets as test fixtures. Exact executable SQL/YAML/command

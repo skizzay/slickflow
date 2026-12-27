@@ -132,7 +132,10 @@ invariants with their failure tests. Update the canonical architecture, affected
 consumer/requirements guides and category indexes in the same implementation PR.
 Executable documentation examples must exercise exact shared tested source.
 
-#180 captures owner inputs without exposing private infrastructure or secrets.
+#180's [operating contract](agent-operating-contract.md) captures owner inputs
+without exposing private infrastructure or secrets. Accepted development defaults
+are distinct from unresolved hosting choices, which keep affected capabilities
+unavailable.
 Missing hardware/model credentials cannot be replaced by fabricated qualification;
 isolated fixtures enable development but do not prove hosted acceptance. #192
 packages and verifies disposable infrastructure; it does not provision production.
