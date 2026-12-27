@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -84,8 +85,25 @@ class AgentStoryDeliveryTest(unittest.TestCase):
         result = delivery.reconcile(201, api=api)
         self.assertEqual(result["issue"], 181)
         self.assertEqual(result["action"], "validated")
+        self.assertEqual(result["assurance"], "metadata_diagnostic")
         self.assertFalse(api.writes)
         self.assertIn("userLinkedOnly: true", delivery.QUERY)
+
+    def test_pre_merge_operator_validation_matches_both_exact_pins(self):
+        api = FakeGitHub(pull_request())
+        result = delivery.reconcile(201, expected_head=HEAD, expected_base=BASE, api=api)
+        self.assertEqual(result["assurance"], "pins_matched")
+        self.assertEqual(result["base_commit"], BASE)
+        self.assertFalse(api.writes)
+        for field, value in (("headRefOid", "e" * 40), ("baseRefOid", "e" * 40),
+                             ("state", "CLOSED"), ("isDraft", True)):
+            with self.subTest(field=field):
+                pr = pull_request()
+                pr[field] = value
+                api = FakeGitHub(pr)
+                with self.assertRaises(ValueError):
+                    delivery.reconcile(201, expected_head=HEAD, expected_base=BASE, api=api)
+                self.assertFalse(api.writes)
 
     def test_foreign_base_head_issue_parent_and_ambiguous_links_fail_closed(self):
         mutations = [
@@ -215,7 +233,11 @@ class AgentStoryDeliveryTest(unittest.TestCase):
     def test_invalid_options_are_rejected_before_network(self):
         api = FakeGitHub(pull_request())
         for options in ({"close": True}, {"accepted_head": HEAD},
-                        {"close": True, "accepted_head": "$(touch unsafe)", "accepted_base": BASE}):
+                        {"close": True, "accepted_head": "$(touch unsafe)", "accepted_base": BASE},
+                        {"expected_head": HEAD}, {"expected_base": BASE},
+                        {"expected_head": "branch", "expected_base": BASE},
+                        {"close": True, "accepted_head": HEAD, "accepted_base": BASE,
+                         "expected_head": HEAD, "expected_base": BASE}):
             with self.subTest(options=options), self.assertRaises(ValueError):
                 delivery.reconcile(201, api=api, **options)
         for number in (0, -1, True, "201"):
@@ -232,30 +254,90 @@ class AgentStoryDeliveryTest(unittest.TestCase):
         self.assertNotIn("prompt", err.getvalue())
 
     def test_cli_passes_explicit_acceptance_and_read_only_modes(self):
-        for argv, close in [(["201"], False), (["201", "--close", "--accepted-head", HEAD,
+        for argv, close in [(["201"], False),
+                           (["201", "--expected-head", HEAD, "--expected-base", BASE], False),
+                           (["201", "--close", "--accepted-head", HEAD,
                                               "--accepted-base", BASE], True)]:
             with self.subTest(argv=argv), patch.object(delivery, "reconcile", return_value={}) as call:
                 with contextlib.redirect_stdout(io.StringIO()):
                     self.assertEqual(delivery.main(argv), 0)
                 self.assertEqual(call.call_args.kwargs["close"], close)
 
-    def test_documented_examples_execute_exact_shared_cli_with_fake_github(self):
+    def test_documented_operator_commands_use_reviewed_source_despite_candidate_tampering(self):
         guide = (ROOT / "docs/user-guide/agent-story-delivery.md").read_text()
         examples = re.findall(r"```sh\n(.*?)```", guide, re.DOTALL)
-        self.assertEqual(len(examples), 2)
-        import shlex
-        for index, example in enumerate(examples):
-            command = shlex.split(example.replace("PR_NUMBER", "201")
-                                  .replace("ACCEPTED_HEAD", HEAD).replace("ACCEPTED_BASE", BASE))
-            self.assertEqual(command[:2], ["python3", "scripts/reconcile_agent_story.py"])
-            api = FakeGitHub(merged_pull_request() if index else pull_request())
-            def invoke(number, **kwargs):
-                return original(number, api=api, **kwargs)
-            original = delivery.reconcile
-            with patch.object(delivery, "reconcile", side_effect=invoke):
-                with contextlib.redirect_stdout(io.StringIO()):
-                    self.assertEqual(delivery.main(command[2:]), 0)
-            self.assertEqual(len(api.writes), index)
+        self.assertEqual(len(examples), 3)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            repo = root / "repository"
+            repo.mkdir()
+            trusted = root / "trusted source"
+            env = {"PATH": os.defpath, "LANG": "C", "GIT_CONFIG_NOSYSTEM": "1",
+                   "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_COUNT": "1",
+                   "GIT_CONFIG_KEY_0": "core.hooksPath", "GIT_CONFIG_VALUE_0": os.devnull}
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=repo, env=env,
+                                               text=True, stderr=subprocess.PIPE).strip()
+            git("init", "--initial-branch=epic/178")
+            source = Path(delivery.__file__).read_text()
+            script = repo / "scripts/reconcile_agent_story.py"
+            script.parent.mkdir()
+            script.write_text(source)
+            git("add", ".")
+            git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                "commit", "-m", "reviewed operator source")
+            reviewed = git("rev-parse", "HEAD")
+            candidate = root / "candidate"
+            git("worktree", "add", "-b", "story/181", str(candidate), reviewed)
+            candidate_script = candidate / "scripts/reconcile_agent_story.py"
+            candidate_script.write_text("raise SystemExit('untrusted candidate executed')\n")
+            git("-C", str(candidate), "add", ".")
+            git("-C", str(candidate), "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                "commit", "-m", "tampered candidate validator")
+            state_file = root / "fake-github.json"
+            state_file.write_text(json.dumps({"pr": pull_request(), "writes": []}))
+            fake_bin = root / "bin"
+            fake_bin.mkdir()
+            gh = fake_bin / "gh"
+            gh.write_text("#!" + sys.executable + "\n" + '''import json, os, sys
+from pathlib import Path
+p = Path(os.environ['FAKE_GITHUB_STATE'])
+s = json.loads(p.read_text())
+if 'graphql' in sys.argv:
+    print(json.dumps({'data': {'repository': {'pullRequest': s['pr']}}}))
+else:
+    assert 'PATCH' in sys.argv
+    assert 'repos/skizzay/slickflow/issues/181' in sys.argv
+    s['writes'].append('issue-181-completed')
+    s['pr']['closingIssuesReferences']['nodes'][0].update(state='CLOSED', stateReason='COMPLETED')
+    p.write_text(json.dumps(s))
+    print(json.dumps({'number': 181, 'state': 'closed', 'state_reason': 'completed'}))
+''')
+            gh.chmod(0o755)
+            env.update(PATH=str(fake_bin) + ":" + os.defpath,
+                       FAKE_GITHUB_STATE=str(state_file), PYTHONDONTWRITEBYTECODE="1")
+            def documented(index):
+                command = shlex.split(examples[index].replace("TRUSTED_DIRECTORY", str(trusted))
+                                      .replace("REVIEWED_EPIC", reviewed).replace("PR_NUMBER", "201")
+                                      .replace("ACCEPTED_HEAD", HEAD).replace("ACCEPTED_BASE", BASE))
+                return subprocess.run(command, cwd=repo, env=env, capture_output=True, text=True)
+            setup = documented(0)
+            self.assertEqual(setup.returncode, 0, setup.stderr)
+            self.assertEqual(git("-C", str(trusted), "rev-parse", "HEAD"), reviewed)
+            self.assertEqual((trusted / "scripts/reconcile_agent_story.py").read_text(), source)
+            self.assertNotEqual(candidate_script.read_text(), source)
+            result = documented(1)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout)["assurance"], "pins_matched")
+            self.assertEqual(json.loads(state_file.read_text())["writes"], [])
+            state_file.write_text(json.dumps({"pr": merged_pull_request(), "writes": []}))
+            result = documented(2)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout)["action"], "closed")
+            result = documented(2)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout)["action"], "already_completed")
+            self.assertEqual(json.loads(state_file.read_text())["writes"], ["issue-181-completed"])
 
     def test_workflow_executes_read_only_cli_without_shell_interpolation(self):
         source = (ROOT / ".github/workflows/agent-story.yaml").read_text()
@@ -263,6 +345,8 @@ class AgentStoryDeliveryTest(unittest.TestCase):
         self.assertNotIn(": write", source)
         self.assertNotIn("--close", source)
         self.assertIn("persist-credentials: false", source)
+        self.assertIn("name: Agent story advisory checks", source)
+        self.assertIn("name: Advisory agent story diagnostics", source)
         self.assertIn("  pull_request_review:\n    types: [submitted, edited, dismissed]", source)
         self.assertIn("if: github.repository == 'skizzay/slickflow' && "
                       "github.event.pull_request.base.ref == 'epic/178'", source)

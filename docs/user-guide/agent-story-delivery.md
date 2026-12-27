@@ -6,7 +6,38 @@ Implements [#181](https://github.com/skizzay/slickflow/issues/181) for
 order/dependencies; the [agent architecture](../architecture/durable-agent.md)
 remains proposed until its implementation stories deliver.
 
-## Read-only PR validation
+## Trust boundary and source selection
+
+The owner selected advisory CI with mandatory validation from reviewed epic code
+before every merge and closure. The
+[decision record](https://github.com/skizzay/slickflow/issues/181#issuecomment-8133222129)
+records that conversation instruction. Candidate code, tests, workflow files and
+green candidate checks are not an independent authorization boundary: a PR can
+modify all of them. No required-check or default-branch bootstrap is activated.
+
+An operator independently selects the full reviewed `epic/178` commit ID from
+trusted review records, verifies its identity against GitHub, fetches that object
+and checks out a frozen copy in an operator-controlled directory. Do not use a
+moving branch name, a revision supplied by candidate output, or an existing
+candidate worktree. Untrusted execution must not have write access to this
+checkout or its Git metadata. Verify its HEAD and clean state before use; a copied
+candidate script with self-reported provenance is not trusted source.
+
+After the reviewed object is available locally, replace TRUSTED_DIRECTORY with a
+new operator-controlled path and REVIEWED_EPIC with the independently verified
+full commit ID. Run this setup from the trusted repository checkout:
+
+```sh
+git worktree add --detach "TRUSTED_DIRECTORY" REVIEWED_EPIC
+```
+
+The operator must know that this revision contains the reviewed validator. If it
+does not, stop and follow the explicit bootstrap procedure below. A clean worktree
+or matching commit ID alone does not establish review or permission. Preserve the
+frozen checkout for closure; do not automatically switch it to candidate code or
+a newly merged tool revision. A tool update needs its own review before selection.
+
+## Mandatory pre-merge operator validation
 
 The repository's `scripts/reconcile_agent_story.py` checks live GitHub metadata
 through authenticated `gh api` calls to github.com. It never reads PR-body issue
@@ -20,28 +51,42 @@ references as authority. A valid story PR has all of the following:
   on the current head. Drafts defer this requirement. Truncated review inventories
   require inspection rather than a guessed result.
 
-Replace PR_NUMBER with the implementation PR number. From the repository root:
+Before merge, independently record the candidate head and current reviewed epic
+base. Replace PR_NUMBER and both ACCEPTED identifiers with those exact values.
+Use the frozen reviewed source, not the script in the PR workspace:
 
 ```sh
-python3 scripts/reconcile_agent_story.py PR_NUMBER
+python3 "TRUSTED_DIRECTORY/scripts/reconcile_agent_story.py" PR_NUMBER --expected-head ACCEPTED_HEAD --expected-base ACCEPTED_BASE
 ```
 
-This invocation is read-only, including for merged or closed-unmerged PRs. It
-prints bounded identity/status metadata, never prompts, credentials or raw API
+This pinned invocation is read-only and requires an open, ready PR matching both
+expected commits. A changed head/base, draft or closed PR fails. Record its result
+and the independently selected source revision alongside the human merge approval.
+Revalidate immediately before merge; any changed pin invalidates that approval.
+The optional unpinned invocation used by CI emits only a metadata diagnostic. It
+is not the required operator validation. None of these outputs can authenticate
+the code that produced them; source trust comes from operator selection above.
+The script prints bounded identity/status metadata, never prompts, credentials or raw API
 errors. API failure, invalid metadata and missing review evidence return nonzero.
 An accepted Copilot request is not a completed review or human approval; required
 checks, resolved feedback and human merge authority remain separate gates.
 
-The `Agent story delivery` workflow runs the isolated guard tests and this
+## Advisory CI
+
+The `Agent story advisory checks` workflow runs the isolated guard tests and this
 validator for PRs targeting `epic/178`. Submitted, edited and dismissed reviews
-also refresh validation so changed review evidence cannot rely on a stale check.
+also request refreshed diagnostics when review evidence changes.
 The job filters the exact repository and epic base for both event families and
 checks out the event's PR head explicitly. It has read-only contents/issues/PR
 permissions, no closure mode, no persistent checkout credentials and no deployment
-secrets. It does not execute PR code with write credentials. The check must not be
-described as a required branch-protection rule unless that setting is separately
-configured and verified. A newly added workflow is not proof of a successful live
-run; record its actual result in the implementation PR.
+secrets. It does not execute PR code with write credentials. Its name, test result
+and output can all be changed by the PR, so it must never substitute for the
+operator validation or be presented as an independent merge gate. Installing a
+required-check setting with the same name would not make its source trustworthy.
+A bot-triggered review event may require maintainer authorization in GitHub; an
+`action_required` run is not successful validation. Approval/retry must cover the
+specific reviewed run and head, without weakening repository approval settings.
+A newly added workflow is not proof of a successful live run; record actual results.
 
 Native links can be established from the issue/PR Development sidebar or through
 GitHub's manual closing-reference API. A branch link or prose reference alone is
@@ -62,10 +107,11 @@ a merge event alone. The explicit invocation attests this delivery review; the
 script cannot independently prove that an account's action was performed by a
 human or that behavioral acceptance is correct.
 
-Replace PR_NUMBER and both ACCEPTED identifiers with those reviewed values:
+Use the same frozen reviewed validator source selected before merge. Replace
+PR_NUMBER and both ACCEPTED identifiers with the reviewed delivery values:
 
 ```sh
-python3 scripts/reconcile_agent_story.py PR_NUMBER --close --accepted-head ACCEPTED_HEAD --accepted-base ACCEPTED_BASE
+python3 "TRUSTED_DIRECTORY/scripts/reconcile_agent_story.py" PR_NUMBER --close --accepted-head ACCEPTED_HEAD --accepted-base ACCEPTED_BASE
 ```
 
 Only this explicit mode has a write operation. It repeats native linkage/review
@@ -93,11 +139,22 @@ leave the child open and require review.
 
 ## Bootstrap and activation limits
 
-This story cannot validate itself through an already-installed epic workflow until
-its changes are present. Its pre-merge evidence therefore includes local isolated
-tests, a read-only live validation of its natively linked PR, and actual GitHub CI
-results when available. After human-approved merge, reconcile #181 explicitly with
-the same delivered-acceptance and commit-pin checks as every other story.
+Before #181 merges, the reviewed epic does not yet contain this validator. Do not
+execute candidate code and describe its result as trusted epic validation.
+Bootstrap requires manual verification with the trusted GitHub interface/API:
+inspect the exact repository/head/base pins, native Development PR link and parent,
+accepted Copilot request/current-head review, executed checks, unresolved feedback
+and delivered acceptance. Compare the candidate diff with the independently
+reviewed epic base and review the validator itself. Record those facts and obtain
+explicit human bootstrap approval for the exact #181 head/base before merging.
+This one-time manual source-installation review is not approval to skip future
+operator checks or to change the epic-only branch flow.
+
+After that approved merge, verify its parents and selected source identity, then
+select the now-reviewed epic revision in a new frozen operator checkout. Perform
+#181's closure through that reviewed source with accepted head/base pins. Subsequent
+story merges and closures use the installed, independently reviewed epic code;
+there is no recurring candidate self-validation exception.
 
 No automatic issue-closure service is activated by this change. The explicit
 command is the delivered reconciliation path for nondefault-base merges, including
@@ -108,7 +165,11 @@ final Epic #178 follows its separate human-approved epic-to-main integration gat
 
 The isolated Python suite exercises wrong/foreign targets, missing/ambiguous native
 links, review requirements, exact acceptance pins, closed-unmerged PRs, changed
-evidence, merge/squash delivery and idempotent closure. It executes the exact two
-documented commands through the shared CLI with a fake GitHub boundary, without
-network access or live mutations. The workflow's exact validator command is also
-executed with a shell-injection fixture and read-only permission checks.
+evidence, expected pre-merge pins, merge/squash delivery and idempotent closure.
+It executes all three documented commands in a disposable Git repository with a
+fake GitHub boundary. A tampered candidate script is committed separately; the
+frozen reviewed worktree still executes the original source for both validation
+and closure. No network or live mutation is used. This tests source isolation,
+not whether a human actually reviewed or approved a revision. The workflow's exact
+diagnostic command is also executed with a shell-injection fixture and read-only
+permission checks.

@@ -103,7 +103,8 @@ def validate(pr):
     return issue
 
 
-def reconcile(number, *, close=False, accepted_head=None, accepted_base=None, api=github_api):
+def reconcile(number, *, close=False, accepted_head=None, accepted_base=None,
+              expected_head=None, expected_base=None, api=github_api):
     if type(number) is not int or number <= 0:
         raise ValueError("PR number must be a positive integer")
     if close:
@@ -112,12 +113,22 @@ def reconcile(number, *, close=False, accepted_head=None, accepted_base=None, ap
             raise ValueError("closure needs exact accepted head and pre-merge base commit IDs")
     elif accepted_head is not None or accepted_base is not None:
         raise ValueError("acceptance pins are only valid with explicit closure")
+    if expected_head is not None or expected_base is not None:
+        if close or not all(re.fullmatch(r"[0-9a-f]{40}", value or "")
+                            for value in (expected_head, expected_base)):
+            raise ValueError("read-only validation needs both exact expected head/base pins")
     pr = read_pull_request(number, api)
     issue = validate(pr)
+    if expected_head is not None:
+        if (pr["state"] != "OPEN" or pr["isDraft"] or pr["headRefOid"] != expected_head
+                or pr["baseRefOid"] != expected_base):
+            raise ValueError("ready PR does not match the expected pre-merge head/base pins")
     result = {
         "repository": REPOSITORY, "epic": EPIC, "issue": issue["number"],
         "pr": number, "head": pr["headRefOid"], "base": pr["baseRefName"],
+        "base_commit": pr["baseRefOid"],
         "state": pr["state"], "action": "validated",
+        "assurance": "pins_matched" if expected_head is not None else "metadata_diagnostic",
     }
     if not close:
         return result
@@ -132,6 +143,7 @@ def reconcile(number, *, close=False, accepted_head=None, accepted_base=None, ap
             or pr["headRefOid"] != accepted_head
             or (parents["totalCount"] == 2 and parents["nodes"][1]["oid"] != accepted_head)):
         raise ValueError("merged delivery does not match accepted head/base pins")
+    result["assurance"] = "delivery_pins_matched"
     if issue["state"] == "CLOSED":
         if issue["stateReason"] != "COMPLETED":
             raise ValueError("issue was closed without completed delivery")
@@ -160,10 +172,14 @@ def main(argv=None):
                         help="explicitly attest delivered acceptance and reconcile merged closure")
     parser.add_argument("--accepted-head")
     parser.add_argument("--accepted-base")
+    parser.add_argument("--expected-head", help="read-only check of the reviewed candidate head")
+    parser.add_argument("--expected-base", help="read-only check of the reviewed epic base")
     args = parser.parse_args(argv)
     try:
         print(json.dumps(reconcile(args.pr, close=args.close, accepted_head=args.accepted_head,
-                                   accepted_base=args.accepted_base), sort_keys=True))
+                                   accepted_base=args.accepted_base,
+                                   expected_head=args.expected_head,
+                                   expected_base=args.expected_base), sort_keys=True))
         return 0
     except (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError):
         # gh stderr and API payloads may contain private material; never echo them.

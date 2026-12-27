@@ -1,4 +1,7 @@
-name: Agent story delivery
+name: Agent story advisory checks
+
+# Candidate code can change this workflow and validator. This is diagnostic only;
+# merge and closure require operator validation from independently reviewed epic code.
 
 on:
   pull_request:
@@ -14,7 +17,7 @@ permissions:
 
 jobs:
   validate:
-    name: Validate agent story linkage
+    name: Advisory agent story diagnostics
     if: github.repository == 'skizzay/slickflow' && github.event.pull_request.base.ref == 'epic/178'
     runs-on: ubuntu-24.04
     timeout-minutes: 3
@@ -25,7 +28,7 @@ jobs:
           persist-credentials: false
       - name: Test delivery guards
         run: python3 -m unittest discover -s scripts/tests -p test_agent_story_delivery.py -v
-      - name: Validate native linkage and target
+      - name: Diagnose native linkage and target (advisory)
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
