@@ -18,7 +18,7 @@ contract; this page records observed evidence and its limits.
   [`7aef290`](https://github.com/skizzay/slickflow/commit/7aef290a0f4ec6beb3afe882b8b4ec99cb5825b5)
   and draft [PR #176](https://github.com/skizzay/slickflow/pull/176).
   GitHub reported author `slickflow-developer[bot]` and verified signature.
-- The owner-reviewed rule shape was applied only to disposable `epic/175`:
+- The proposed owner-review rule shape was applied only to disposable `epic/175`:
   required owner review without bypass and administrator-only integration-branch
   updates. The App's attempt to advance that base was rejected with HTTP 422.
   Independent readback confirmed its head remained unchanged. No merge occurred.

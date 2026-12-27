@@ -15,7 +15,10 @@ It has no workflow-file write permission, administration permission or rule bypa
 Existing owner-authored PRs must be merged before requiring an independent review:
 GitHub does not allow an author to approve their own PR. Integrate this authoring
 change and the pending lifecycle documentation first. Then an owner activates the
-two reviewed ruleset files and verifies their live readbacks. Authoring mutations
+two reviewed ruleset files and verifies their live readbacks. The initial review
+rule covers Epic branches only; the update restriction covers both main and Epic
+branches. Main retains its existing owner review/manual-merge policy until its
+CODEOWNERS file has arrived through an approved integration. Authoring mutations
 fail closed until the target branch contains the owner declaration and the live
 rules require owner review and restrict integration-branch updates.
 
@@ -109,8 +112,14 @@ authentication check alone does not mean that owner-review rules are active.
 The repository's `.github/CODEOWNERS` declares `skizzay` for every path. The proposed
 `.github/developer-owner-review-ruleset.json` requires an owner approval, dismisses
 stale approvals, requires approval after the latest push and resolves review
-threads. It also blocks force updates and deletion. It applies to `main` and
-`epic/*`, with no bypass actors.
+threads. It also blocks force updates and deletion. Initially it applies only to
+`epic/*`, with no bypass actors. This enables App-authored stories as soon as the
+authoring change reaches their Epic base. Extending it to `main` must wait until
+CODEOWNERS reaches main and pending owner-authored main PRs have integrated;
+otherwise the bootstrap can deadlock on self-approval or absent owner declarations.
+Until then main keeps its existing manual owner approval/check policy, supplemented
+by the new owner-only update restriction. The tool refuses authoring against main
+until its full owner-review/declaration gate is ready.
 
 The separate `.github/developer-owner-merge-ruleset.json` restricts updates to
 those branches to repository administrators.

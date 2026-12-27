@@ -138,6 +138,8 @@ SlickFlow Developer App with automatic AppRole authentication and short-lived
 GitHub tokens. It is not lifecycle/execution acceptance and does not advance
 #130. The implementation branch starts at `epic/129` and returns there without
 assuming unmerged #164/PR #174 is a satisfied dependency. Live owner-review rule
-activation follows integration of pending owner-authored PRs to avoid GitHub's
-self-approval restriction. Enrollment, readback and a real app-authored PR remain
+activation starts on Epic branches after pending owner-authored story PRs merge.
+Main retains its existing manual-review/check policy plus the owner-only update
+restriction until CODEOWNERS reaches it through approved integration; extending
+mandatory main reviews earlier would create a bootstrap/self-approval deadlock. Enrollment, readback and a real app-authored PR remain
 separate evidence from fixture tests.

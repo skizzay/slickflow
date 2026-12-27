@@ -18,7 +18,8 @@ class DeveloperAuthoringTest(unittest.TestCase):
         self.assertEqual('* @skizzay', (ROOT / '.github/CODEOWNERS').read_text().strip())
         for policy in (review, merge):
             self.assertEqual('active', policy['enforcement'])
-            self.assertEqual(['refs/heads/main', 'refs/heads/epic/*'], policy['conditions']['ref_name']['include'])
+        self.assertEqual(['refs/heads/epic/*'], review['conditions']['ref_name']['include'])
+        self.assertEqual(['refs/heads/main', 'refs/heads/epic/*'], merge['conditions']['ref_name']['include'])
         parameters = review['rules'][0]['parameters']
         self.assertEqual(1, parameters['required_approving_review_count'])
         for flag in ('dismiss_stale_reviews_on_push', 'require_code_owner_review',
