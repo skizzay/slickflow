@@ -31,43 +31,43 @@ public class AppSession {
         JsonNode app = http.request(github, "GET", "/app", jwt, null, 200);
         if (!app.path("id").asText().equals(credentials.path("app_id").asText())
                 || !app.path("client_id").asText().equals(credentials.path("client_id").asText())) {
-            throw new IllegalStateException("App identity does not match the enrolled record.");
+            throw new AuthoringFailure("App identity does not match the enrolled record.");
         }
         String installation = credentials.path("installation_id").asText();
-        if (!installation.matches("[1-9][0-9]*")) throw new IllegalStateException("Invalid installation identity.");
+        if (!installation.matches("[1-9][0-9]*")) throw new AuthoringFailure("Invalid installation identity.");
         JsonNode installed = http.request(github, "GET", "/app/installations/" + installation, jwt, null, 200);
         if (!installed.path("account").path("login").asText().equals("skizzay")
                 || !installed.path("app_id").asText().equals(credentials.path("app_id").asText())
                 || !installed.path("repository_selection").asText().equals("selected")
                 || !installed.path("suspended_at").isNull()) {
-            throw new IllegalStateException("Installation owner, selection or status differs from approval.");
+            throw new AuthoringFailure("Installation owner, selection or status differs from approval.");
         }
         JsonNode issued = http.request(github, "POST", "/app/installations/" + installation + "/access_tokens",
                 jwt, Map.of("repositories", List.of("slickflow"), "permissions",
                         Map.of("contents", "write", "pull_requests", "write")), 201);
         String token = issued.path("token").asText();
-        if (token.isBlank()) throw new IllegalStateException("GitHub returned no token.");
+        if (token.isBlank()) throw new AuthoringFailure("GitHub returned no token.");
         try {
             Instant expires = Instant.parse(issued.path("expires_at").asText());
             if (!expires.isAfter(clock.instant().plusSeconds(60))
                     || expires.isAfter(clock.instant().plusSeconds(3660))) {
-                throw new IllegalStateException("Unexpected installation token lifetime.");
+                throw new AuthoringFailure("Unexpected installation token lifetime.");
             }
             JsonNode permissions = issued.path("permissions");
             if (!permissions.path("contents").asText().equals("write")
                     || !permissions.path("pull_requests").asText().equals("write")) {
-                throw new IllegalStateException("Unexpected installation token permissions.");
+                throw new AuthoringFailure("Unexpected installation token permissions.");
             }
             permissions.fields().forEachRemaining(entry -> {
                 if (!List.of("contents", "pull_requests", "metadata").contains(entry.getKey())) {
-                    throw new IllegalStateException("Installation token has excess permissions.");
+                    throw new AuthoringFailure("Installation token has excess permissions.");
                 }
             });
             JsonNode repositories = http.request(github, "GET", "/installation/repositories", token, null, 200);
             if (repositories.path("total_count").asInt() != 1
                     || repositories.path("repositories").size() != 1
                     || !repositories.path("repositories").get(0).path("full_name").asText().equals("skizzay/slickflow")) {
-                throw new IllegalStateException("Token is not scoped to the approved repository.");
+                throw new AuthoringFailure("Token is not scoped to the approved repository.");
             }
             return work.run(token);
         } finally {
@@ -81,7 +81,7 @@ public class AppSession {
             JcaPEMKeyConverter converter = new JcaPEMKeyConverter();
             PrivateKey key = parsed instanceof PEMKeyPair pair ? converter.getKeyPair(pair).getPrivate()
                     : converter.getPrivateKey((PrivateKeyInfo) parsed);
-            if (!(key instanceof RSAPrivateKey)) throw new IllegalStateException();
+            if (!(key instanceof RSAPrivateKey)) throw new AuthoringFailure();
             ObjectMapper json = new ObjectMapper();
             Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
             String header = encoder.encodeToString(json.writeValueAsBytes(Map.of("alg", "RS256", "typ", "JWT")));
@@ -95,7 +95,7 @@ public class AppSession {
             signer.update(message.getBytes(StandardCharsets.US_ASCII));
             return message + "." + encoder.encodeToString(signer.sign());
         } catch (Exception error) {
-            throw new IllegalStateException("App signing failed; verify the enrolled PEM privately.");
+            throw new AuthoringFailure("App signing failed; verify the enrolled PEM privately.");
         }
     }
 

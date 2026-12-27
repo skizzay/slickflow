@@ -40,7 +40,7 @@ sequenceDiagram
     Tool->>GitHub: Authenticate app with short-lived signed JWT
     Tool->>GitHub: Request single-repository installation token
     Tool->>GitHub: Verify identity, scope and owner rules
-    Tool->>GitHub: Author story branch, commit or draft PR
+    Tool->>GitHub: Commit to existing story branch or open draft PR
     Tool->>GitHub: Revoke installation token
     Owner->>GitHub: Review changes and manually merge after checks
 ```
@@ -125,23 +125,37 @@ GitHub's repository Rules settings or ruleset API using your owner identity.
 Read back enforcement, targets and bypass actors; test with disposable integration
 branches before relying on them. Do not grant the app bypass or administration
 access to make an authoring failure disappear. The tool checks applicable rules,
-owner declarations and bypass shape before every mutation; missing or unreadable
-rule evidence blocks authoring. GitHub remains the enforcement authority.
+owner declarations before every mutation. [GitHub hides bypass actors](https://docs.github.com/en/rest/repos/rules#get-a-repository-ruleset)
+from callers without ruleset-write authority; this app deliberately has no such authority.
+An owner-verified local `owner-rules.json` in the private bootstrap directory
+contains the repository name and a `rulesets` object keyed by ruleset ID, whose
+values are the complete owner-authenticated ruleset API readbacks including bypass
+actors. Before using hidden bypass evidence, the tool compares the live ID,
+revision timestamp (as an instant), enforcement, conditions, rules and source with
+that snapshot. Missing evidence or any changed revision blocks authoring until
+the owner identity re-verifies and records it. The snapshot is 0600 and contains
+policy metadata, not credentials. GitHub remains the enforcement authority.
 
 ## Authoring operations
 
 Select an operation with the Spring property `slickflow.authoring.operation`.
 Operations other than `check` and `enroll` read an owner-prepared JSON request from
 `slickflow.authoring.request-file`. No arbitrary provider URL or method is accepted.
-These are field specifications, not runnable examples or an execution protocol.
+Requests are limited to 1 MiB. These are field specifications, not runnable
+examples or an execution protocol.
 
 | Operation | Request fields and outcome |
 |---|---|
-| `branch` | `base`, `branch`. Reads the current Epic base and creates a native issue-linked branch. The issue number is taken from the story branch name. |
 | `commit` | `base`, `branch`, `expectedHeadOid`, `message`, `fileChanges`. Uses GitHub's atomic create-commit mutation with exact expected head; file additions contain repository path and base64 bytes, deletions contain path. |
 | `pr` | `base`, `branch`, `title`, `body`. Creates a draft PR. Reconcile an existing PR before retrying. |
 | `update-pr` | `base`, `branch`, `number`, `title`, `body`. Updates an open app-authored PR matching the branch/base. |
 | `ready` | `base`, `branch`, `number`. Marks the draft ready, requests Copilot review and checks acceptance. If review is unavailable, report the failure and inspect the ready PR rather than claiming review succeeded. |
+
+The planning/setup process creates the issue-linked story branch from its approved
+Epic base before authoring begins. Native issue linkage uses GitHub issue authority;
+it is not included in this app's Contents/PR-only permissions. The authoring tool
+updates that existing branch and opens its PR rather than acquiring issue-write
+permission merely to create a native link.
 
 Bases are `main` or numeric `epic/` branches; authoring branches use the established
 `feature/EPIC-STORY-description` shape and return to their approved base. Do not
@@ -149,6 +163,13 @@ use the app to bypass story dependencies, human plan approval or final Epic revi
 There is no approval, merge, release, deployment or automatic issue-processing
 operation. Making the app an author does not run code on its own or automatically
 react to GitHub comments.
+
+Copilot review availability is separate from App authoring permissions. A request
+may return success without a visible requested reviewer. The tool checks GraphQL
+review requests and reports an unconfirmed request as a failure even when the PR
+is already ready. In that case the owner-authorized review-request process must
+request/confirm Copilot using an eligible account; do not expand the App's
+administrative permissions or claim that automated review has happened.
 
 ## Failure recovery and verification
 

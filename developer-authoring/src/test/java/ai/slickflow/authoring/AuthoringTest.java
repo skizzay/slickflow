@@ -10,6 +10,7 @@ import java.io.InputStream;
 import java.net.http.HttpClient;
 import java.net.http.HttpResponse;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -26,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.MutablePropertySources;
 import org.springframework.core.env.PropertySourcesPropertyResolver;
@@ -62,7 +64,7 @@ class AuthoringTest {
         var resolver = new PropertySourcesPropertyResolver(sources);
         assertEquals("none", resolver.getProperty("spring.main.web-application-type"));
         assertEquals("OFF", resolver.getProperty("logging.level.root"));
-        var properties = new Binder(org.springframework.boot.context.properties.source.ConfigurationPropertySources.from(sources))
+        var properties = new Binder(ConfigurationPropertySources.from(sources))
                 .bind("slickflow.authoring", Bindable.of(AuthoringProperties.class)).get();
         assertEquals("check", properties.getOperation());
         assertEquals("", properties.getOpenbaoOrigin());
@@ -134,7 +136,7 @@ class AuthoringTest {
         assertEquals(now.plusSeconds(300).getEpochSecond(), claims.path("exp").asLong());
         Signature verifier = Signature.getInstance("SHA256withRSA");
         verifier.initVerify(pair.getPublic());
-        verifier.update((jwt[0] + "." + jwt[1]).getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        verifier.update((jwt[0] + "." + jwt[1]).getBytes(StandardCharsets.US_ASCII));
         assertTrue(verifier.verify(Base64.getUrlDecoder().decode(jwt[2])));
     }
 
@@ -144,7 +146,7 @@ class AuthoringTest {
                 .thenReturn(json.readTree("[]"));
         when(http.request(eq(github), eq("GET"), eq("/repos/skizzay/slickflow/contents/.github/CODEOWNERS?ref=epic%2F129"), eq("token"), isNull(), eq(200)))
                 .thenReturn(json.valueToTree(Map.of("content", Base64.getEncoder().encodeToString("* @skizzay\n".getBytes()))));
-        assertThrows(IllegalStateException.class, () -> new OwnerGuard(http).verify("token", "epic/129"));
+        assertThrows(IllegalStateException.class, () -> new OwnerGuard(http, new PrivateFiles(), new AuthoringProperties()).verify("token", "epic/129"));
     }
 
     @Test
@@ -240,9 +242,9 @@ class AuthoringTest {
         when(http.request(github, "GET", "/repos/skizzay/slickflow/contents/.github/CODEOWNERS?ref=main", "token", null, 200))
                 .thenReturn(json.valueToTree(Map.of("content", Base64.getEncoder().encodeToString(
                         Files.readAllBytes(root.resolve(".github/CODEOWNERS"))))));
-        new OwnerGuard(http).verify("token", "main");
+        new OwnerGuard(http, new PrivateFiles(), new AuthoringProperties()).verify("token", "main");
         ((ObjectNode) merge.path("bypass_actors").get(0)).put("actor_type", "Integration");
-        assertThrows(IllegalStateException.class, () -> new OwnerGuard(http).verify("token", "main"));
+        assertThrows(IllegalStateException.class, () -> new OwnerGuard(http, new PrivateFiles(), new AuthoringProperties()).verify("token", "main"));
     }
 
     @Test
@@ -264,6 +266,55 @@ class AuthoringTest {
         assertEquals("synthetic-secret", new PrivateFiles().read(Path.of(properties.getBootstrapDirectory()).resolve("secret-id")));
         verify(http, never()).request(eq(bao), eq("GET"), eq("/v1/secret/data/apps/slickflow/github-apps/developer"),
                 anyString(), any(), anyInt());
+    }
+
+    @Test
+    void hiddenBypassEvidenceRequiresPrivateMatchingSnapshotAndRejectsRevisionChange() throws Exception {
+        var properties = bootstrap();
+        var current = json.readTree("""
+                {"id":2,"enforcement":"active","updated_at":"2026-12-27T12:00:00Z",
+                "conditions":{},"rules":[],"source":"skizzay/slickflow","source_type":"Repository"}
+                """);
+        var expected = current.deepCopy();
+        ((ObjectNode) expected).put("updated_at", "2026-12-27T07:00:00-05:00");
+        ((ObjectNode) expected).set("bypass_actors", json.valueToTree(new Object[]{Map.of(
+                "actor_id", 5, "actor_type", "RepositoryRole", "bypass_mode", "always")}));
+        var review = json.readTree("""
+                {"enforcement":"active","bypass_actors":[]}
+                """);
+        var rules = json.readTree("""
+                [{"type":"update","ruleset_id":2},
+                {"type":"pull_request","ruleset_id":1,"parameters":{"required_approving_review_count":1,
+                "require_code_owner_review":true,"dismiss_stale_reviews_on_push":true,"require_last_push_approval":true,"required_review_thread_resolution":true}}]
+                """);
+        when(http.request(github, "GET", "/repos/skizzay/slickflow/rules/branches/main", "token", null, 200)).thenReturn(rules);
+        when(http.request(github, "GET", "/repos/skizzay/slickflow/rulesets/2", "token", null, 200)).thenReturn(current);
+        when(http.request(github, "GET", "/repos/skizzay/slickflow/rulesets/1", "token", null, 200)).thenReturn(review);
+        when(http.request(github, "GET", "/repos/skizzay/slickflow/contents/.github/CODEOWNERS?ref=main", "token", null, 200))
+                .thenReturn(json.valueToTree(Map.of("content", Base64.getEncoder().encodeToString("* @skizzay".getBytes()))));
+        var guard = new OwnerGuard(http, new PrivateFiles(), properties);
+        assertThrows(IllegalStateException.class, () -> guard.verify("token", "main"));
+        new PrivateFiles().write(directory.resolve("owner-rules.json"), json.writeValueAsString(Map.of(
+                "repository", "skizzay/slickflow", "rulesets", Map.of("2", expected))));
+        guard.verify("token", "main");
+        ((ObjectNode) current).put("updated_at", "2026-12-27T12:00:01Z");
+        assertThrows(IllegalStateException.class, () -> guard.verify("token", "main"));
+    }
+
+    @Test
+    void readyReportsUnconfirmedCopilotWithoutClaimingReviewSuccess() throws Exception {
+        var guard = mock(OwnerGuard.class);
+        when(http.request(github, "GET", "/repos/skizzay/slickflow/pulls/1", "token", null, 200))
+                .thenReturn(json.readTree("""
+                {"head":{"ref":"feature/129-175-authoring"},"base":{"ref":"epic/129"},
+                "state":"open","user":{"type":"Bot"},"draft":false}
+                """));
+        when(http.request(eq(github), eq("POST"), eq("/graphql"), eq("token"), any(), eq(200)))
+                .thenReturn(json.readTree("{\"data\":{\"repository\":{\"pullRequest\":{\"reviewRequests\":{\"nodes\":[]}}}}}"));
+        JsonNode request = json.valueToTree(Map.of("base", "epic/129", "branch", "feature/129-175-authoring", "number", 1));
+        Exception error = assertThrows(IllegalStateException.class,
+                () -> new GitHubAuthor(http, guard).execute("ready", request, "token"));
+        assertTrue(error.getMessage().contains("Copilot request was not confirmed"));
     }
 
     private AuthoringProperties bootstrap() throws Exception {

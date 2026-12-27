@@ -20,19 +20,19 @@ public class AppRoleEnrollment {
         JsonNode policies = http.request(origin, "GET", "/v1/auth/token/lookup-self", administratorToken, null, 200)
                 .path("data").path("policies");
         for (JsonNode policy : policies) {
-            if (policy.asText().equals("root")) throw new IllegalStateException("Use a short-lived non-root administrator session.");
+            if (policy.asText().equals("root")) throw new AuthoringFailure("Use a short-lived non-root administrator session.");
         }
         Path directory = Path.of(properties.getBootstrapDirectory());
         if (!Files.exists(directory)) Files.createDirectory(directory,
                 PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
         files.verifyParent(directory);
         if (Files.exists(directory.resolve("role-id")) || Files.exists(directory.resolve("secret-id"))) {
-            throw new IllegalStateException("Existing bootstrap must be reconciled, not overwritten.");
+            throw new AuthoringFailure("Existing bootstrap must be reconciled, not overwritten.");
         }
         for (String path : new String[]{"/v1/sys/policies/acl/slickflow-developer-authoring",
                 "/v1/auth/approle/role/slickflow-developer-authoring"}) {
             if (!http.request(origin, "GET", path, administratorToken, null, 0).isMissingNode()) {
-                throw new IllegalStateException("Dedicated policy/role already exists; reconcile privately rather than overwrite.");
+                throw new AuthoringFailure("Dedicated policy/role already exists; reconcile privately rather than overwrite.");
             }
         }
         // PUT creates only this dedicated policy/role. Existing infrastructure auth mounts are untouched.
@@ -51,7 +51,7 @@ public class AppRoleEnrollment {
         try {
             if (role.isBlank() || secret.path("secret_id").asText().isBlank()
                     || secret.path("secret_id_accessor").asText().isBlank()) {
-                throw new IllegalStateException("AppRole response is incomplete; reconcile enrollment.");
+                throw new AuthoringFailure("AppRole response is incomplete; reconcile enrollment.");
             }
             files.write(directory.resolve("role-id"), role);
             files.write(directory.resolve("secret-id"), secret.path("secret_id").asText());

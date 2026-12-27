@@ -24,6 +24,7 @@ public class JsonHttp {
     }
 
     public JsonNode request(URI origin, String method, String path, String token, Object body, int status) {
+        int observedStatus = 0;
         try {
             if (!"https".equals(origin.getScheme()) || origin.getHost() == null
                     || origin.getUserInfo() != null || origin.getQuery() != null || origin.getFragment() != null
@@ -39,21 +40,22 @@ public class JsonHttp {
                     : HttpRequest.BodyPublishers.ofByteArray(json.writeValueAsBytes(body)));
             if (body != null) request.header("Content-Type", "application/json");
             HttpResponse<InputStream> response = client.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
+            observedStatus = response.statusCode();
             try (InputStream stream = response.body()) {
                 if (status == 0 && method.equals("GET") && response.statusCode() == 404) return MissingNode.getInstance();
-                if (response.statusCode() != (status == 0 ? 200 : status)) throw new IllegalStateException();
+                if (response.statusCode() != (status == 0 ? 200 : status)) throw new AuthoringFailure();
                 if (status == 204) return json.valueToTree(Map.of());
                 byte[] bytes = stream.readNBytes(2_097_153);
-                if (bytes.length > 2_097_152) throw new IllegalStateException();
+                if (bytes.length > 2_097_152) throw new AuthoringFailure();
                 JsonNode result = json.readTree(bytes);
-                if (result == null) throw new IllegalStateException();
+                if (result == null) throw new AuthoringFailure();
                 return result;
             }
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("Provider request interrupted.");
+            throw new AuthoringFailure("Provider request interrupted.");
         } catch (Exception error) {
-            throw new IllegalStateException("Provider request failed; inspect access, TLS and provider state privately.");
+            throw new AuthoringFailure("Provider request failed (HTTP " + observedStatus + "); inspect access, TLS and provider state privately.");
         }
     }
 }

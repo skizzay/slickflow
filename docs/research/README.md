@@ -11,3 +11,5 @@ Investigations, feasibility experiments, findings and unresolved questions belon
 - [Flowable spike reproduction](https://github.com/skizzay/slickflow/blob/c5d8fcab11253eb5529caad8c066ebd13a033d1b/spikes/flowable/README.md) — instructions stay beside the experimental code.
 
 Historical research may describe superseded proposals. See [architecture](../architecture/README.md) for the intended design.
+
+- [Developer authoring verification](developer-authoring-175.md) — automatic AppRole/App-token exchange, disposable signed commit/PR and protected-base denial, plus API constraints and readiness limits.

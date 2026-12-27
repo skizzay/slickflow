@@ -21,7 +21,10 @@ public class AuthoringApplication {
         try (var context = SpringApplication.run(AuthoringApplication.class, args)) {
             // A single command, no resident HTTP server or credential-bearing subprocess.
         } catch (Exception error) {
-            System.err.println("Authoring failed. No credentials printed. Inspect setup and reconcile provider state before retrying.");
+            Throwable cause = error;
+            while (cause != null && !(cause instanceof AuthoringFailure)) cause = cause.getCause();
+            System.err.println(cause == null ? "Authoring failed. Inspect setup and reconcile provider state before retrying."
+                    : cause.getMessage());
             System.exit(1);
         }
     }
@@ -29,7 +32,7 @@ public class AuthoringApplication {
     @Bean
     ApplicationRunner authoring(AuthoringProperties properties) {
         return arguments -> {
-            if (!Set.of("enroll", "check", "branch", "commit", "pr", "update-pr", "ready")
+            if (!Set.of("enroll", "check", "commit", "pr", "update-pr", "ready")
                     .contains(properties.getOperation())) throw new IllegalArgumentException("Unsupported authoring operation.");
             JsonHttp http = new JsonHttp();
             PrivateFiles files = new PrivateFiles();
@@ -46,10 +49,12 @@ public class AuthoringApplication {
             }
             JsonNode credentials = new OpenBaoCredentials(http, files, properties).read();
             ObjectMapper json = new ObjectMapper();
+            if (!properties.getOperation().equals("check") && Files.size(Path.of(properties.getRequestFile())) > 1_048_576)
+                throw new AuthoringFailure("Authoring request exceeds 1 MiB.");
             JsonNode request = properties.getOperation().equals("check") ? json.valueToTree(Map.of())
                     : json.readTree(Files.readString(Path.of(properties.getRequestFile())));
             JsonNode result = new AppSession(http, Clock.systemUTC()).use(credentials, token ->
-                    new GitHubAuthor(http, new OwnerGuard(http)).execute(properties.getOperation(), request, token));
+                    new GitHubAuthor(http, new OwnerGuard(http, files, properties)).execute(properties.getOperation(), request, token));
             // Do not print arbitrary provider bodies or credentials, including on failure.
             if (properties.getOperation().equals("check")) {
                 System.out.println("SlickFlow Developer authentication and single-repository token scope verified; token revocation confirmed. No writes performed.");

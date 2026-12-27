@@ -19,7 +19,7 @@ public class OpenBaoCredentials {
                 "role_id", files.read(directory.resolve("role-id")),
                 "secret_id", files.read(directory.resolve("secret-id"))), 200).path("auth");
         String token = auth.path("client_token").asText();
-        if (token.isBlank()) throw new IllegalStateException("OpenBao login returned no session.");
+        if (token.isBlank()) throw new AuthoringFailure("OpenBao login returned no session.");
         try {
             if (!auth.path("policies").toString().equals("[\"slickflow-developer-authoring\"]")
                     || auth.path("identity_policies").size() != 0
@@ -27,18 +27,18 @@ public class OpenBaoCredentials {
                     || auth.path("lease_duration").asInt() < 1
                     || auth.path("lease_duration").asInt() > 60
                     || !auth.path("token_type").asText().equals("service")) {
-                throw new IllegalStateException("OpenBao session scope or lifetime is not approved.");
+                throw new AuthoringFailure("OpenBao session scope or lifetime is not approved.");
             }
             JsonNode result = http.request(origin, "GET",
                     "/v1/secret/data/apps/slickflow/github-apps/developer", token, null, 200).path("data");
             if (result.path("metadata").path("destroyed").asBoolean()
                     || !result.path("metadata").path("deletion_time").asText().isEmpty()
                     || result.path("metadata").path("version").asInt() < 1) {
-                throw new IllegalStateException("OpenBao credential version is unavailable.");
+                throw new AuthoringFailure("OpenBao credential version is unavailable.");
             }
             JsonNode data = result.path("data");
             for (String key : new String[]{"app_id", "client_id", "installation_id", "private_key_pem"}) {
-                if (data.path(key).asText().isBlank()) throw new IllegalStateException("App record is incomplete.");
+                if (data.path(key).asText().isBlank()) throw new AuthoringFailure("App record is incomplete.");
             }
             return data;
         } finally {

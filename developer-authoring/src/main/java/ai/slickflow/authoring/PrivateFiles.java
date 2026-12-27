@@ -15,10 +15,10 @@ public class PrivateFiles {
             if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)
                     || !Files.getOwner(file).equals(Files.getOwner(Path.of(System.getProperty("user.home"))))
                     || !Files.getPosixFilePermissions(file).equals(PosixFilePermissions.fromString("rw-------"))
-                    || Files.size(file) > 16_384) throw new IllegalStateException();
+                    || Files.size(file) > 16_384) throw new AuthoringFailure();
             return Files.readString(file).strip();
         } catch (Exception error) {
-            throw new IllegalStateException("Bootstrap file must be an owned, nonsymlink 0600 file in a private directory.");
+            throw new AuthoringFailure("Bootstrap file must be an owned, nonsymlink 0600 file in a private directory.");
         }
     }
 
@@ -27,7 +27,7 @@ public class PrivateFiles {
                 || !Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)
                 || !Files.getOwner(directory).equals(Files.getOwner(Path.of(System.getProperty("user.home"))))
                 || !Files.getPosixFilePermissions(directory).equals(PosixFilePermissions.fromString("rwx------"))) {
-            throw new IllegalStateException("Private directory must be owned, nonsymlink and 0700.");
+            throw new AuthoringFailure("Private directory must be owned, nonsymlink and 0700.");
         }
     }
 

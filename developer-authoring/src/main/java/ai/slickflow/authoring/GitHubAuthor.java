@@ -22,16 +22,6 @@ public class GitHubAuthor {
         if (!branch.matches("feature/[0-9]+-[0-9]+-[a-z0-9-]+")) {
             throw new IllegalArgumentException("Use an issue-linked feature/Epic story branch.");
         }
-        if (operation.equals("branch")) {
-            int issue = Integer.parseInt(branch.split("-")[1]);
-            JsonNode ticket = http.request(github, "GET", "/repos/skizzay/slickflow/issues/" + issue, token, null, 200);
-            JsonNode repository = http.request(github, "GET", "/repos/skizzay/slickflow", token, null, 200);
-            JsonNode baseRef = http.request(github, "GET", "/repos/skizzay/slickflow/git/ref/heads/" + base, token, null, 200);
-            return graphql(token, "mutation($input:CreateLinkedBranchInput!){createLinkedBranch(input:$input){linkedBranch{ref{name target{oid}}}}}",
-                    Map.of("input", Map.of("repositoryId", repository.path("node_id").asText(),
-                            "issueId", ticket.path("node_id").asText(), "oid", baseRef.path("object").path("sha").asText(),
-                            "name", branch)));
-        }
         if (operation.equals("commit")) {
             String expected = request.path("expectedHeadOid").asText();
             if (!expected.matches("[0-9a-f]{40}")) throw new IllegalArgumentException("Exact head required.");
@@ -56,7 +46,7 @@ public class GitHubAuthor {
                     || !pr.path("base").path("ref").asText().equals(base)
                     || !pr.path("state").asText().equals("open")
                     || !pr.path("user").path("type").asText().equals("Bot")) {
-                throw new IllegalStateException("PR is not an open app-authored PR on the requested branch/base.");
+                throw new AuthoringFailure("PR is not an open app-authored PR on the requested branch/base.");
             }
             if (operation.equals("ready")) {
                 if (pr.path("draft").asBoolean()) {
@@ -65,25 +55,26 @@ public class GitHubAuthor {
                 }
                 http.request(github, "POST", "/repos/skizzay/slickflow/pulls/" + number + "/requested_reviewers", token,
                         Map.of("reviewers", new String[]{"copilot-pull-request-reviewer[bot]"}), 201);
-                JsonNode reviewers = http.request(github, "GET", "/repos/skizzay/slickflow/pulls/" + number
-                        + "/requested_reviewers", token, null, 200);
+                JsonNode reviewers = graphql(token,
+                        "query($number:Int!){repository(owner:\"skizzay\",name:\"slickflow\"){pullRequest(number:$number){reviewRequests(first:100){nodes{requestedReviewer{... on Bot{login} ... on User{login}}}}}}}",
+                        Map.of("number", number));
                 boolean accepted = false;
-                for (JsonNode user : reviewers.path("users")) {
-                    if (user.path("login").asText().equals("copilot-pull-request-reviewer[bot]")) accepted = true;
+                for (JsonNode user : reviewers.path("repository").path("pullRequest").path("reviewRequests").path("nodes")) {
+                    if (user.path("requestedReviewer").path("login").asText().equals("copilot-pull-request-reviewer")) accepted = true;
                 }
-                if (!accepted) throw new IllegalStateException("PR is ready, but Copilot request was not confirmed; report and reconcile.");
+                if (!accepted) throw new AuthoringFailure("PR is ready, but Copilot request was not confirmed; report and reconcile.");
                 return pr;
             }
             return http.request(github, "PATCH", "/repos/skizzay/slickflow/pulls/" + number, token,
                     Map.of("title", request.path("title").asText(), "body", request.path("body").asText()), 200);
         }
-        throw new IllegalArgumentException("Supported operations: check, branch, commit, pr, update-pr, ready. No merge operation.");
+        throw new IllegalArgumentException("Supported operations: check, commit, pr, update-pr, ready. No merge operation.");
     }
 
     private JsonNode graphql(String token, String query, Object variables) {
         JsonNode result = http.request(URI.create("https://api.github.com"), "POST", "/graphql", token,
                 Map.of("query", query, "variables", variables), 200);
-        if (result.has("errors")) throw new IllegalStateException("GitHub mutation rejected; reconcile branch state before retry.");
+        if (result.has("errors")) throw new AuthoringFailure("GitHub mutation rejected; reconcile branch state before retry.");
         return result.path("data");
     }
 }
