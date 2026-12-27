@@ -45,6 +45,9 @@ exchanged by the workflow and its activities.
 
 The supported process includes external or human activities, conditional branches
 and parallel branches. It does not embed scripts, Java classes or secret values.
+V1 rejects cycles and BPMN loop/multi-instance activity characteristics. Describe
+a finite remediation sequence using distinct activity nodes and forward branches;
+reusable retry loops are outside the supported subset.
 A capability identifies the work needed; the future execution service must resolve
 an authorized performer separately. A workflow therefore does not install an AI
 agent, select a host or gain access merely by naming a tool.
@@ -177,7 +180,7 @@ for the current and proposed paths.
 
 SlickFlow's own development repository follows this same contract. Its planned
 workflow describes work intake, isolated implementation, checks, PR publication,
-bounded feedback and human review/merge waits. Those declarations confer no
+finite feedback stages using distinct nodes, and human review/merge waits. Those declarations confer no
 self-approval, merge or deployment authority. Another project can define its own
 process and toolchain through the same interface, independently of SlickFlow's
 own development workflow. Neither currently executes through the proposed lifecycle.

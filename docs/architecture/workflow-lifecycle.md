@@ -168,7 +168,8 @@ without provisioning workers or implementing callback routing.
 
 SlickFlow's repository is a consumer of the same bundle and lifecycle interface
 as another project. Its planned development process declares work intake,
-isolated implementation, checks, PR publication, bounded feedback and human
+isolated implementation, checks, PR publication, finite feedback stages using
+distinct nodes in the supported acyclic graph, and human
 review/merge waits. Describing these stages neither installs performers nor
 grants self-approval, merge or deployment authority. Execution is a separate
 capability that is not yet available through this lifecycle design.

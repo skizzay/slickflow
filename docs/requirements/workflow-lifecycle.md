@@ -137,9 +137,15 @@ in a manifest.
 V1 supports one process with unique node/flow IDs, a none start, none ends,
 sequence flows, receive tasks bound to declared activities, exclusive gateways
 with a default branch, and paired parallel split/join gateways. All nodes must be
-reachable from the start and able to reach an end; bounded logical retry loops may
-be described. The validator checks graph/resource consistency, not termination or
-correctness of future runtime side effects.
+reachable from the start and able to reach an end. The sequence-flow graph must
+be acyclic: validation rejects every directed cycle, including a self-loop, even
+when a predicate appears to limit traversal. BPMN standard-loop and multi-instance
+activity characteristics are also unsupported. V1 defines no retry counter or
+loop-bound declaration. A finite remediation sequence must use distinct activity
+nodes and forward branches within the bundle limits; reusable retry loops require
+a separately reviewed extension. Validation checks these structural constraints
+and graph/resource consistency; it does not guarantee completion of external or
+human activities or correctness of future runtime side effects.
 
 Receive tasks represent externally performed work or human decisions; they do not
 implement an executor. No repository-supplied script, Java delegate, class name,

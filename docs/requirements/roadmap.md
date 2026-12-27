@@ -103,7 +103,7 @@ story must update current-status documentation and exact-example tests together.
 | Promise | Required evidence | Owner |
 |---|---|---|
 | Repository ownership and scoped operations | Two-repository identity/isolation tests; actual issuer/source access preflight. | #165 |
-| Supported reproducible bundle and clear errors | Exact shared-source valid/invalid examples, bounds/digest/resource/declaration validation. | #166 |
+| Supported reproducible bundle and clear errors | Exact shared-source valid/invalid examples, bounds/digest/resource/declaration validation; reject self-loops, multi-node cycles and loop/multi-instance characteristics, accept acyclic forward remediation stages. | #166 |
 | Immutable inactive registration | Database/Flowable atomicity, duplicate/conflict tests, retained content and restart; zero execution effects. | #167 |
 | Public registration and inspection | Authenticated API integration checks using the actual consumer interface. | #168 |
 | Separate activation/replacement | Revision/replay/concurrency, restart and unchanged-reference fixtures; zero process/job effects. | #169 |
