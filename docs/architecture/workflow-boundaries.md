@@ -11,6 +11,11 @@ The [staged review/feedback contract](../requirements/review-and-feedback.md)
 defines QA, required specialist-agent reviews and human review for each PR head,
 plus a separate durable feedback store and governed skill-improvement workflow.
 
+The proposed [repository workflow lifecycle](workflow-lifecycle.md) boundary
+supports #129 registration and separate activation. Its versioned declarations
+must remain inert without #130 execution; existing opt-in bootstrap paths below
+are not the generic project lifecycle. #130 work waits for #129 closure.
+
 ## Responsibility and implementation status
 
 | Responsibility | Owner | Current status |
