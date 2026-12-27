@@ -135,3 +135,12 @@ that deadline, whichever comes first, and run the verifier. Record the before an
 after settings, actions and resulting refs, restoration evidence, and owner
 post-use review. Hold ordinary integration and release during the exception and
 reconcile any affected candidate through the normal approval path.
+
+## Developer App integration protections
+
+The [workstation authoring setup](developer-authoring.md#review-and-manual-merge-enforcement)
+prepares additional review and owner-only update rules for `main` and `epic/*`.
+They are not yet active merely because the JSON files exist. They supplement
+the existing main policy and its release evidence rather than replacing its
+checked-in zero-count baseline. Activate only after pending owner-authored PRs
+have merged; subsequent App-authored PRs can receive the owner's review.

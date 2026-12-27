@@ -130,3 +130,14 @@ The [2026-11-26 consolidation record](../research/roadmap-reset-2026-11-26.md)
 preserves the retired issue map and earlier roadmap. Closed superseded issues are
 not completed-feature evidence. Existing architecture/contract documents describe
 implemented capabilities or longer-term proposed design, not extra active Epics.
+
+## Trusted development authoring enablement
+
+Owner-authorized standalone task #175 prepares workstation authoring through the
+SlickFlow Developer App with automatic AppRole authentication and short-lived
+GitHub tokens. It is not lifecycle/execution acceptance and does not advance
+#130. The implementation branch starts at `epic/129` and returns there without
+assuming unmerged #164/PR #174 is a satisfied dependency. Live owner-review rule
+activation follows integration of pending owner-authored PRs to avoid GitHub's
+self-approval restriction. Enrollment, readback and a real app-authored PR remain
+separate evidence from fixture tests.

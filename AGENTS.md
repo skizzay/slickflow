@@ -53,6 +53,7 @@ to scope source inspection; a repository-wide scan is not the onboarding path.
 | Main repository protection, reviewed integration evidence and emergency restoration | [Main branch protection](docs/user-guide/main-branch-protection.md) |
 | Private registry pulls and preflight, host/database bootstrap, runtime secrets, read-only workflow inventory, restart and recovery | [Control-plane hosting](docs/user-guide/control-plane-hosting.md) |
 | Protected probe, exact-main enrollment, initialized-release authorization and reconciliation | [Protected control-plane maintenance](docs/user-guide/protected-runner-probe.md) |
+| Trusted workstation GitHub App authoring, AppRole bootstrap and owner review/merge protections | [Developer authoring](docs/user-guide/developer-authoring.md) — separate local tool; not workflow execution |
 | Local build, verification and runtime commands | [Local control plane](docs/user-guide/local-control-plane.md) |
 | Evidence behind a design decision or experiment reproduction | [Research index](docs/research/README.md) — historical evidence, not the current specification |
 

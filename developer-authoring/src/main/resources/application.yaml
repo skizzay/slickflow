@@ -1,0 +1,15 @@
+spring:
+  config:
+    import: optional:file:${user.home}/.config/slickflow/developer-authoring/application.yaml
+  main:
+    web-application-type: none
+    banner-mode: 'off'
+logging:
+  level:
+    root: 'OFF'
+slickflow:
+  authoring:
+    operation: check
+    openbao-origin: ''
+    bootstrap-directory: ${user.home}/.config/slickflow/developer-authoring
+    request-file: ''

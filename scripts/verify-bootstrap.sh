@@ -5,4 +5,4 @@ cd "$(dirname "$0")/.."
 project="slickflow-verify-${RANDOM}-$$"
 cleanup() { docker compose -p "$project" down --volumes --remove-orphans; }
 trap cleanup EXIT
-docker compose -p "$project" run --rm build mvn -B verify
+docker compose -p "$project" run --rm build mvn -B -Dmaven.resolver.transport=wagon -Pdeveloper-authoring verify
