@@ -20,7 +20,7 @@ Create child stories only after the owner has reviewed the corresponding Epic an
 
 Favor deterministic scheduling and state transitions over AI-generated control decisions. Design retries for idempotency and recovery.
 
-Java conventions: use explicit imports for types instead of fully qualified class names in code, including tests; qualify a name only to resolve an actual collision. Use YAML for Spring configuration. Use Spring WebFlux for the HTTP layer; keep blocking JDBC/Flowable operations off reactive event-loop threads and preserve imperative transaction boundaries.
+Java conventions: prefer Lombok annotations for supported boilerplate such as constructors, accessors and loggers instead of hand-written equivalents. Prefer instance collaborators over static service/utility methods; retain static constants or pure helpers when they have a clear purpose, since Lombok is not a general replacement for static members. Use explicit imports for types instead of fully qualified class names in code, including tests; qualify a name only to resolve an actual collision. Use YAML for Spring configuration. Application settings must be Spring properties, preferably bound through typed `@ConfigurationProperties`; environment variables may initialize those properties through YAML or Spring binding, but application code must not read them directly. Keep Spring binding at the configuration boundary and inject framework-free values into core code. Use Spring WebFlux for the HTTP layer; keep blocking JDBC/Flowable operations off reactive event-loop threads and preserve imperative transaction boundaries.
 
 Documentation categories: [research](docs/research/README.md), [requirements](docs/requirements/README.md), [architecture](docs/architecture/README.md), and [consumer user guide](docs/user-guide/README.md). Read the [architecture overview](docs/architecture/overview.md) and [roadmap](docs/requirements/roadmap.md) before changes. Keep reproduction instructions beside spike code and link them from research.
 
@@ -38,6 +38,8 @@ to scope source inspection; a repository-wide scan is not the onboarding path.
 |---|---|
 | Java package layout, ports, adapters and wiring boundaries | [Hexagonal control plane](docs/architecture/hexagonal-control-plane.md) |
 | PostgreSQL, workflow-free startup, retained registrations, bounded bootstrap removal and engine/domain transactions | [Control-plane persistence](docs/architecture/control-plane-persistence.md) |
+| Repository-owned bundle/version/lifecycle API contract and ownership/retention rules | [Workflow lifecycle requirements](docs/requirements/workflow-lifecycle.md) — proposed v1 contract; no runtime execution |
+| Lifecycle core/adapter/transaction boundaries and consumer adoption journey | [Workflow lifecycle architecture](docs/architecture/workflow-lifecycle.md) and [project workflow journey](docs/user-guide/project-workflows.md) — proposed, not implemented |
 | Webhook authentication, inbox and asynchronous processing | [Webhook inbox](docs/architecture/webhook-inbox.md) |
 | Human plan approval, trusted pins and invalidation | [Manual plan approval](docs/architecture/manual-plan-approval.md) |
 | Job/story/epic entities, transitions, approval and recovery guards | [Lifecycle](docs/architecture/lifecycle-states.md) |
@@ -76,6 +78,13 @@ behavior, contracts, configuration, build/run/test commands and operational limi
   navigation when guides, entry points, package boundaries or file locations
   change. A new agent must be able to follow links to the relevant guide without
   scanning the repository. Keep detailed knowledge in one canonical guide.
+- Write canonical guides for human readers as well as agents. Explain concepts,
+  responsibilities, interactions, outcomes and recovery without requiring issue
+  lookup. Keep ticket ownership, dependencies and acceptance checklists in the
+  roadmap/issues/PR, and use descriptive cross-links for system details. State
+  availability explicitly; do not present proposed behavior as operational.
+  Prefer one canonical explanation over duplicate human/agent specifications;
+  agent navigation or skills should link it rather than copy its contracts.
 - Document the current structure and behavior. Distinguish proposed, implemented
   and verified behavior; remove stale instructions. Update existing Mermaid
   diagrams when their flow changes, and add one when it materially clarifies a

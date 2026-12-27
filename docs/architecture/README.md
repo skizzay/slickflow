@@ -2,6 +2,8 @@
 
 System structure, component boundaries, contracts and design decisions belong here.
 
+- [Workflow lifecycle architecture](workflow-lifecycle.md) — proposed project/control-plane interactions, core/adapter boundaries, atomic persistence and separation of lifecycle management from future execution.
+
 - [Architecture overview](overview.md) — control/execution boundaries; default epic/story branches return to their bases, with explicitly instructed release-staging exceptions.
 
 The intended stack is Java/Spring Boot with PostgreSQL and a separate Java worker controller. The [decision spike #18](https://github.com/skizzay/slickflow/issues/18) established bounded Flowable feasibility; the [live v0.1.0 control plane](../research/control-plane-live-acceptance-140.md)

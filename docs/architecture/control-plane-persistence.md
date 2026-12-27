@@ -6,6 +6,11 @@ Tracks [#7](https://github.com/skizzay/slickflow/issues/7), parent
 is adopted. [Documentation PR #26](https://github.com/skizzay/slickflow/pull/26)
 publishes the separate research record and category layout.
 
+The proposed [workflow lifecycle boundary](workflow-lifecycle.md) defines #129's
+new repository/version/activation persistence and shared inert-registration
+transactions. It is not implemented by the current bootstrap schema or this
+contract story; existing retained evidence must be preserved on adoption.
+
 ## Workflow-free startup
 
 After explicit migration, the default runtime validates the database schemas and
