@@ -43,7 +43,7 @@ remains proposed until the corresponding implementation stories deliver it.
 | Choice | Accepted value | Remaining gate |
 |---|---|---|
 | Initial users | One human user, with project/resource authorization retained in the design | Hosted account/subject/project mapping remains unresolved |
-| Execution concurrency | One active run for the initial agent service; no parallel tool calls | Hosted dispatch remains unavailable until required identities, budgets and model are selected |
+| Execution concurrency | One active run across all sessions and instances of the initial agent service | Hosted dispatch remains unavailable until required identities, budgets and model are selected |
 | Initial tools | Repository reads, edits and tests in isolated containers within an assigned workspace | Concrete tool schemas, limits and workspace boundaries must be approved before execution |
 | GitHub writes | Require explicit authority for the intended operation and current assignment | No repository credential or write capability is granted by session ownership |
 | Deployment and infrastructure writes | Require separate owner authorization for the exact target and operation | Disabled; implementation authorization alone is insufficient |
@@ -52,6 +52,18 @@ Repository edits and tests are bounded capabilities, not unrestricted shell or
 network authority. Concrete tool names, argument schemas, filesystem scope,
 credentials, network access, resource limits and approval lifetime must be explicit
 in the approved tool policy before a real assignment executes.
+
+The accepted run limit is service-wide, separate from the architecture's
+one-nonterminal-run-per-session constraint. The proposed dispatcher must persist
+and serialize admission across service instances, retaining capacity while prior
+execution or effects remain unresolved; an in-memory semaphore or per-session
+index alone is insufficient. See the
+[dispatch admission design](../architecture/durable-agent.md#execution-and-session-resume).
+Story #185 implements enforcement; this contract does not claim it exists today.
+
+Sequential tool calls are an existing proposed architecture safeguard, not an
+additional owner-confirmed concurrency choice. They remain part of the proposed
+tool-loop design until explicitly changed through its policy and review process.
 
 ## Unresolved operating inputs
 
