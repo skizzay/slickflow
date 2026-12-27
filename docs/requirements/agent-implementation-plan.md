@@ -26,7 +26,8 @@ section, not just a prose reference. Creating a PR may replace its issue-linked
 branch entry with a PR entry; verify the implementation head and target afterward.
 If retroactive branch linking is unavailable, use the native PR association and
 report that fallback. Request Copilot review when marking ready and verify the
-request; retain required human review and merge approval.
+request or report unavailability. Copilot is non-blocking under the owner's
+explicit instruction; retain required human review and exact-head/base merge approval.
 
 ## Order and dependencies
 

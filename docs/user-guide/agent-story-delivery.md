@@ -15,6 +15,14 @@ records that conversation instruction. Candidate code, tests, workflow files and
 green candidate checks are not an independent authorization boundary: a PR can
 modify all of them. No required-check or default-branch bootstrap is activated.
 
+The owner also selected human review as the approval authority:
+[recorded instruction](https://github.com/skizzay/slickflow/issues/181#issuecomment-8133701778).
+Copilot review is requested when a PR becomes ready, and its acceptance or
+unavailability is reported, but its availability, completion or response does not
+block validation, merge approval or accepted-delivery closure. The owner reviews
+the actual diff, evidence and feedback and approves the exact head/base. Intent
+to review is not approval, and neither an agent assertion nor CI output grants it.
+
 An operator independently selects the full reviewed `epic/178` commit ID from
 trusted review records, verifies its identity against GitHub, fetches that object
 and checks out a frozen copy in an operator-controlled directory. Do not use a
@@ -47,9 +55,6 @@ references as authority. A valid story PR has all of the following:
 - Head is `story/ISSUE`, with one matching native Development issue link.
 - The issue has native parent #178 in this repository; the parent itself cannot
   be a story target. Foreign, missing and ambiguous links fail closed.
-- Ready PRs have an accepted Copilot review request or a submitted Copilot review
-  on the current head. Drafts defer this requirement. Truncated review inventories
-  require inspection rather than a guessed result.
 
 Before merge, independently record the candidate head and current reviewed epic
 base. Replace PR_NUMBER and both ACCEPTED identifiers with those exact values.
@@ -67,16 +72,17 @@ The optional unpinned invocation used by CI emits only a metadata diagnostic. It
 is not the required operator validation. None of these outputs can authenticate
 the code that produced them; source trust comes from operator selection above.
 The script prints bounded identity/status metadata, never prompts, credentials or raw API
-errors. API failure, invalid metadata and missing review evidence return nonzero.
-An accepted Copilot request is not a completed review or human approval; required
-checks, resolved feedback and human merge authority remain separate gates.
+errors. Core API failure or invalid delivery metadata returns nonzero. The tool
+does not query Copilot requests or reviews, so unavailable or truncated Copilot
+metadata cannot become an implicit gate. Human review, executed checks, feedback
+disposition and exact-pin approval are mandatory operator responsibilities.
 
 ## Advisory CI
 
 The `Agent story advisory checks` workflow runs the isolated guard tests and this
-validator for PRs targeting `epic/178`. Submitted, edited and dismissed reviews
-also request refreshed diagnostics when review evidence changes.
-The job filters the exact repository and epic base for both event families and
+validator on PR changes targeting `epic/178`. Copilot requests and outcomes are
+reported separately; they do not trigger these delivery diagnostics.
+The job filters the exact repository and epic base and
 checks out the event's PR head explicitly. It has read-only contents/issues/PR
 permissions, no closure mode, no persistent checkout credentials and no deployment
 secrets. It does not execute PR code with write credentials. Its name, test result
@@ -100,7 +106,7 @@ GitHub does not close an issue from a closing keyword when a PR merges into a
 nondefault branch. Closure here is an explicit operator command, not an automatic
 privileged event workflow. See [GitHub linking behavior](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue).
 
-Before invoking closure, verify delivered issue acceptance, tests, review evidence
+Before invoking closure, verify delivered issue acceptance, tests, human review evidence
 and human merge authorization. Record the accepted PR head and the reviewed
 pre-merge epic base commit. Do not derive acceptance from an agent assertion or
 a merge event alone. The explicit invocation attests this delivery review; the
@@ -116,18 +122,18 @@ python3 "TRUSTED_DIRECTORY/scripts/reconcile_agent_story.py" PR_NUMBER --close -
 
 Only this explicit mode has a write operation. It repeats native linkage/review
 validation and requires a non-draft MERGED PR, merge time, a non-bot user merger,
-the accepted PR head, a submitted non-dismissed Copilot review on that exact head,
-and a merge commit whose first parent is the accepted base. A pending reviewer
-request suffices only for read-only readiness diagnostics; it cannot authorize
-closure. A submitted review is still not proof that its findings were addressed:
-the operator must verify acceptance and resolved feedback separately.
+the accepted PR head and a merge commit whose first parent is the accepted base.
+The invocation attests human-reviewed delivery, acceptance and disposition of
+feedback. A pending, stale, dismissed, completed or unavailable Copilot review
+neither authorizes nor blocks closure. The tool cannot independently establish
+that human review occurred; the operator must retain the actual approval evidence.
 Two-parent merges also require the accepted head as second parent. Squash merges
 are supported. A moved epic tip does not invalidate the immutable merge-parent
 check; rebased histories that do not preserve the reviewed base fail closed and
 need separate manual investigation, not invented pins.
 
 Immediately before mutation it reads and compares evidence again. A changed
-association or review inventory stops closure. GitHub does not offer a single
+association or delivery metadata stops closure. GitHub does not offer a single
 atomic transaction across these reads and issue closure: this tool narrows that
 window but does not claim an atomic remote compare-and-set. It PATCHes only the
 matched child issue to completed and checks GitHub's response. The merged PR link
@@ -147,7 +153,7 @@ Before #181 merges, the reviewed epic does not yet contain this validator. Do no
 execute candidate code and describe its result as trusted epic validation.
 Bootstrap requires manual verification with the trusted GitHub interface/API:
 inspect the exact repository/head/base pins, native Development PR link and parent,
-accepted Copilot request/current-head review, executed checks, unresolved feedback
+reported Copilot request outcome, executed checks, feedback disposition
 and delivered acceptance. Compare the candidate diff with the independently
 reviewed epic base and review the validator itself. Record those facts and obtain
 explicit human bootstrap approval for the exact #181 head/base before merging.
@@ -168,7 +174,7 @@ final Epic #178 follows its separate human-approved epic-to-main integration gat
 ## Verification
 
 The isolated Python suite exercises wrong/foreign targets, missing/ambiguous native
-links, review requirements, exact acceptance pins, closed-unmerged PRs, changed
+links, non-blocking Copilot states, exact acceptance pins, closed-unmerged PRs, changed
 evidence, expected pre-merge pins, merge/squash delivery and idempotent closure.
 It executes all three documented commands in a disposable Git repository with a
 fake GitHub boundary. A tampered candidate script is committed separately; the

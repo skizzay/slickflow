@@ -6,9 +6,7 @@ name: Agent story advisory checks
 on:
   pull_request:
     branches: ['epic/178']
-    types: [opened, reopened, synchronize, edited, ready_for_review, review_requested, review_request_removed]
-  pull_request_review:
-    types: [submitted, edited, dismissed]
+    types: [opened, reopened, synchronize, edited, ready_for_review]
 
 permissions:
   contents: read

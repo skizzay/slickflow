@@ -132,7 +132,7 @@ class AgentStoryDeliveryTest(unittest.TestCase):
                     self.close(api)
                 self.assertFalse(api.writes)
 
-    def test_draft_defers_review_but_cannot_close(self):
+    def test_draft_diagnostic_cannot_close_or_pass_pinned_premerge_check(self):
         pr = pull_request()
         pr.update(isDraft=True)
         pr["reviewRequests"]["nodes"] = []
@@ -140,27 +140,24 @@ class AgentStoryDeliveryTest(unittest.TestCase):
         self.assertEqual(delivery.reconcile(201, api=api)["action"], "validated")
         with self.assertRaises(ValueError):
             self.close(api)
+        with self.assertRaises(ValueError):
+            delivery.reconcile(201, expected_head=HEAD, expected_base=BASE, api=api)
         self.assertFalse(api.writes)
 
-    def test_ready_pr_requires_accepted_request_or_current_head_copilot_review(self):
+    def test_unavailable_copilot_metadata_does_not_block_human_reviewed_delivery(self):
         pr = pull_request()
-        pr["reviewRequests"]["nodes"] = []
-        with self.assertRaises(ValueError):
-            delivery.validate(pr)
-        review = {"author": {"login": "copilot-pull-request-reviewer[bot]"},
-                  "state": "COMMENTED", "commit": {"oid": "e" * 40}}
-        pr["reviews"]["nodes"] = [review]
-        with self.assertRaises(ValueError):
-            delivery.validate(pr)
-        review["commit"]["oid"] = HEAD
-        self.assertEqual(delivery.validate(pr)["number"], 181)
-        review["state"] = "DISMISSED"
-        with self.assertRaises(ValueError):
-            delivery.validate(pr)
-        review["state"] = "COMMENTED"
-        pr["reviews"]["pageInfo"]["hasNextPage"] = True
-        with self.assertRaises(ValueError):
-            delivery.validate(pr)
+        pr.pop("reviewRequests")
+        pr.pop("reviews")
+        api = FakeGitHub(pr)
+        result = delivery.reconcile(201, expected_head=HEAD, expected_base=BASE, api=api)
+        self.assertEqual(result["assurance"], "pins_matched")
+        self.assertFalse(api.writes)
+        pr = merged_pull_request()
+        pr.pop("reviewRequests")
+        pr.pop("reviews")
+        self.assertEqual(self.close(FakeGitHub(pr))["action"], "closed")
+        self.assertNotIn("reviewRequests", delivery.QUERY)
+        self.assertNotIn("reviews(", delivery.QUERY)
 
     def test_open_and_closed_unmerged_prs_never_close_issues(self):
         for state in ("OPEN", "CLOSED"):
@@ -182,8 +179,8 @@ class AgentStoryDeliveryTest(unittest.TestCase):
         )])
         self.assertEqual(len([call for call in api.calls if call[0] == "graphql"]), 2)
 
-    def test_pending_stale_or_dismissed_review_cannot_authorize_closure(self):
-        for kind in ("pending_only", "stale", "dismissed"):
+    def test_copilot_state_neither_blocks_nor_replaces_explicit_delivery_acceptance(self):
+        for kind in ("pending_only", "stale", "dismissed", "truncated"):
             with self.subTest(kind=kind):
                 pr = merged_pull_request()
                 pr["reviewRequests"]["nodes"] = [{"requestedReviewer": {"login": "Copilot"}}]
@@ -191,13 +188,17 @@ class AgentStoryDeliveryTest(unittest.TestCase):
                     pr["reviews"]["nodes"] = []
                 elif kind == "stale":
                     pr["reviews"]["nodes"][0]["commit"]["oid"] = "f" * 40
-                else:
+                elif kind == "dismissed":
                     pr["reviews"]["nodes"][0]["state"] = "DISMISSED"
+                else:
+                    pr["reviews"]["pageInfo"]["hasNextPage"] = True
                 api = FakeGitHub(pr)
                 self.assertEqual(delivery.reconcile(201, api=api)["action"], "validated")
-                with self.assertRaises(ValueError):
-                    self.close(api)
                 self.assertFalse(api.writes)
+                with self.assertRaises(ValueError):
+                    delivery.reconcile(201, close=True, api=api)
+                self.assertFalse(api.writes)
+                self.assertEqual(self.close(api)["action"], "closed")
 
     def test_squash_merge_with_accepted_parent_is_supported(self):
         pr = merged_pull_request()
@@ -367,7 +368,9 @@ else:
         self.assertIn("persist-credentials: false", source)
         self.assertIn("name: Agent story advisory checks", source)
         self.assertIn("name: Advisory agent story diagnostics", source)
-        self.assertIn("  pull_request_review:\n    types: [submitted, edited, dismissed]", source)
+        self.assertNotIn("pull_request_review", source)
+        self.assertNotIn("review_requested", source)
+        self.assertNotIn("review_request_removed", source)
         self.assertIn("if: github.repository == 'skizzay/slickflow' && "
                       "github.event.pull_request.base.ref == 'epic/178'", source)
         self.assertIn("ref: ${{ github.event.pull_request.head.sha }}", source)

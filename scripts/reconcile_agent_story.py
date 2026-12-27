@@ -11,7 +11,6 @@ import sys
 REPOSITORY = "skizzay/slickflow"
 EPIC = 178
 BASE = "epic/178"
-COPILOT_LOGINS = {"copilot", "copilot-pull-request-reviewer", "copilot-pull-request-reviewer[bot]"}
 QUERY = """
 query($number: Int!) {
   repository(owner: "skizzay", name: "slickflow") {
@@ -27,14 +26,6 @@ query($number: Int!) {
           id number state stateReason repository { nameWithOwner }
           parent { number repository { nameWithOwner } }
         }
-      }
-      reviewRequests(first: 100) {
-        pageInfo { hasNextPage }
-        nodes { requestedReviewer { ... on User { login } ... on Bot { login } } }
-      }
-      reviews(first: 100) {
-        pageInfo { hasNextPage }
-        nodes { author { login } state commit { oid } }
       }
     }
   }
@@ -60,15 +51,6 @@ def read_pull_request(number, api):
     return pr
 
 
-def current_copilot_review(pr):
-    return any(
-        (node["author"] or {}).get("login", "").lower() in COPILOT_LOGINS
-        and node["state"] in {"APPROVED", "CHANGES_REQUESTED", "COMMENTED"}
-        and node["commit"] and node["commit"]["oid"] == pr["headRefOid"]
-        for node in pr["reviews"]["nodes"]
-    )
-
-
 def validate(pr):
     if (pr["baseRepository"]["nameWithOwner"] != REPOSITORY
             or not pr["headRepository"]
@@ -92,17 +74,6 @@ def validate(pr):
         raise ValueError("unknown PR state")
     if pr["state"] != "MERGED" and issue["state"] != "OPEN":
         raise ValueError("unmerged story issue must remain open")
-    if not pr["isDraft"]:
-        requests = pr["reviewRequests"]
-        reviews = pr["reviews"]
-        if requests["pageInfo"]["hasNextPage"] or reviews["pageInfo"]["hasNextPage"]:
-            raise ValueError("review inventory is truncated; inspect before proceeding")
-        requested = any(
-            (node["requestedReviewer"] or {}).get("login", "").lower() in COPILOT_LOGINS
-            for node in requests["nodes"]
-        )
-        if not (requested or current_copilot_review(pr)):
-            raise ValueError("ready PR needs an accepted Copilot request or current-head review")
     return issue
 
 
@@ -139,8 +110,6 @@ def reconcile(number, *, close=False, accepted_head=None, accepted_base=None,
     if (pr["state"] != "MERGED" or pr["isDraft"] or not pr["mergedAt"] or not merge
             or not pr["mergedBy"] or pr["mergedBy"]["__typename"] != "User"):
         raise ValueError("closure requires a verified human-merged, non-draft PR")
-    if not current_copilot_review(pr):
-        raise ValueError("closure requires a submitted non-dismissed current-head Copilot review")
     parents = merge["parents"]
     if (parents["totalCount"] not in {1, 2}
             or len(parents["nodes"]) != parents["totalCount"]
@@ -174,7 +143,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pr", type=int)
     parser.add_argument("--close", action="store_true",
-                        help="explicitly attest delivered acceptance and reconcile merged closure")
+                        help="attest human-reviewed delivery and reconcile merged closure")
     parser.add_argument("--accepted-head")
     parser.add_argument("--accepted-base")
     parser.add_argument("--expected-head", help="read-only check of the reviewed candidate head")
@@ -188,7 +157,7 @@ def main(argv=None):
         return 0
     except (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError):
         # gh stderr and API payloads may contain private material; never echo them.
-        print("Agent story reconciliation failed; verify linkage, reviews and delivery pins.",
+        print("Agent story reconciliation failed; verify linkage and delivery pins.",
               file=sys.stderr)
         return 1
 
