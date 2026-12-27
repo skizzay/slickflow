@@ -3,6 +3,8 @@
 Tracks [Epic #178](https://github.com/skizzay/slickflow/issues/178).
 **Owner authorized story breakdown on 2026-12-27; implementation remains proposed.**
 See the [implementation order and dependencies](../requirements/agent-implementation-plan.md).
+The [operating contract](../requirements/agent-operating-contract.md) records
+confirmed requirements, accepted development defaults and unresolved owner inputs.
 This guide specifies a proposed architecture, not existing endpoints, tables,
 deployment instructions or evidence of recovery. The Epic owns acceptance and
 scope decisions. Repository documentation does not authorize production changes.
@@ -281,9 +283,11 @@ automation. No production database mutation belongs to this planning change.
 
 ## Owner decisions and implementation verification
 
-The owner authorized child stories for the full proposed capability. Story #180
-records unresolved service deployment, ownership, initial models/hardware, capacity,
-tool and retention choices; affected behavior remains blocked until resolved. The
+The owner authorized child stories for the full proposed capability. Story #180's
+[operating contract](../requirements/agent-operating-contract.md) records service
+deployment, ownership, initial models/hardware, capacity, tool and retention
+choices, including the status of each decision; affected behavior remains blocked
+until its corresponding gate is resolved. The
 implementation plan orders independently reviewable outcomes while keeping atomic
 checkpoint/reconciliation invariants with their failure tests. Story branches start
 from the epic branch; final epic integration still requires human approval.
