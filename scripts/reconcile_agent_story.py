@@ -65,7 +65,7 @@ def validate(pr):
             or not pr["headRepository"]
             or pr["headRepository"]["nameWithOwner"] != REPOSITORY
             or pr["baseRefName"] != BASE):
-        raise ValueError("PR must return from this repository to epic/178")
+        raise ValueError("PR must originate in skizzay/slickflow and target its epic/178 branch")
     match = re.fullmatch(r"story/([1-9][0-9]*)", pr["headRefName"])
     if not match or int(match[1]) == EPIC:
         raise ValueError("PR head must identify one child story")

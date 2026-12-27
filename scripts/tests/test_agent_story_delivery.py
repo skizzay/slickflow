@@ -133,6 +133,10 @@ class AgentStoryDeliveryTest(unittest.TestCase):
             delivery.validate(pr)
         review["commit"]["oid"] = HEAD
         self.assertEqual(delivery.validate(pr)["number"], 181)
+        review["state"] = "DISMISSED"
+        with self.assertRaises(ValueError):
+            delivery.validate(pr)
+        review["state"] = "COMMENTED"
         pr["reviews"]["pageInfo"]["hasNextPage"] = True
         with self.assertRaises(ValueError):
             delivery.validate(pr)
@@ -259,6 +263,10 @@ class AgentStoryDeliveryTest(unittest.TestCase):
         self.assertNotIn(": write", source)
         self.assertNotIn("--close", source)
         self.assertIn("persist-credentials: false", source)
+        self.assertIn("  pull_request_review:\n    types: [submitted, edited, dismissed]", source)
+        self.assertIn("if: github.repository == 'skizzay/slickflow' && "
+                      "github.event.pull_request.base.ref == 'epic/178'", source)
+        self.assertIn("ref: ${{ github.event.pull_request.head.sha }}", source)
         commands = re.findall(r"^        run: (.*)$", source, re.MULTILINE)
         self.assertEqual(len(commands), 2)
         self.assertIn("test_agent_story_delivery.py", commands[0])

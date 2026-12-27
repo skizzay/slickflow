@@ -4,6 +4,8 @@ on:
   pull_request:
     branches: ['epic/178']
     types: [opened, reopened, synchronize, edited, ready_for_review, review_requested, review_request_removed]
+  pull_request_review:
+    types: [submitted, edited, dismissed]
 
 permissions:
   contents: read
@@ -13,11 +15,13 @@ permissions:
 jobs:
   validate:
     name: Validate agent story linkage
+    if: github.repository == 'skizzay/slickflow' && github.event.pull_request.base.ref == 'epic/178'
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - name: Test delivery guards
         run: python3 -m unittest discover -s scripts/tests -p test_agent_story_delivery.py -v

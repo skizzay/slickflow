@@ -33,7 +33,10 @@ An accepted Copilot request is not a completed review or human approval; require
 checks, resolved feedback and human merge authority remain separate gates.
 
 The `Agent story delivery` workflow runs the isolated guard tests and this
-validator for PRs targeting `epic/178`. It has read-only contents/issues/PR
+validator for PRs targeting `epic/178`. Submitted, edited and dismissed reviews
+also refresh validation so changed review evidence cannot rely on a stale check.
+The job filters the exact repository and epic base for both event families and
+checks out the event's PR head explicitly. It has read-only contents/issues/PR
 permissions, no closure mode, no persistent checkout credentials and no deployment
 secrets. It does not execute PR code with write credentials. The check must not be
 described as a required branch-protection rule unless that setting is separately
