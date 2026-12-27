@@ -82,12 +82,11 @@ project-independent development role and invocation-level model selection. These
 instructions do not introduce another agent service or install a per-project
 application. They also do not claim an operational SlickFlow workflow executor.
 
-The registered GitHub App and owner-provisioned OpenBao credentials remain
-available. Earlier workstation authentication/publication tests established a
-credential-delivery mechanism, not the definition of a reusable development agent.
-The repository-specific authoring application is withdrawn from the proposed
-integration; its earlier source and verification evidence remain in Git history
-and the implementation discussion.
+GitHub App registration and OpenBao credential delivery govern publication access
+independently of the developer role. This contract does not wire those credentials
+into Codex's publishing tools. The trusted tool integration must enforce the
+assignment's repository scope while keeping private credentials outside project
+instructions and the agent's task input.
 
 Repository workflow registration and activation remain distinct from execution.
 Completing the lifecycle capability comes first; later execution work must invoke
