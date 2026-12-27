@@ -21,4 +21,6 @@ Describe what SlickFlow should do, its constraints and acceptance criteria here.
 
 The [control-plane deployment contract](control-plane-deployment.md#forgejo-deployment-authorization) defines independently pinned artifact and deployment-workflow revisions for preserving deployment.
 
-- [Durable agent proposal](../architecture/durable-agent.md) — Epic [#178](https://github.com/skizzay/slickflow/issues/178), awaiting owner scope review before stories; additional proposal without reprioritizing the three delivery goals.
+- [Durable agent proposal](../architecture/durable-agent.md) — Epic [#178](https://github.com/skizzay/slickflow/issues/178), owner-authorized child stories; additional Epic without reprioritizing the three existing delivery goals.
+
+- [Agent implementation plan](agent-implementation-plan.md) — #180–#194 order, native dependencies, epic/story branch bases, Development linkage and verified merge-driven issue closure for #178.

@@ -63,7 +63,8 @@ implemented schema ownership, migration modes, version pins and remaining bounda
 
 [The durable agent architecture](durable-agent.md) proposes a remotely accessible
 llama.cpp-backed agent with its own schema in the existing PostgreSQL database.
-Epic [#178](https://github.com/skizzay/slickflow/issues/178) awaits owner scope
-review before stories. The agent owns its bounded conversation/tool loop;
+Epic [#178](https://github.com/skizzay/slickflow/issues/178) has owner-authorized
+child stories; the [implementation plan](../requirements/agent-implementation-plan.md)
+records dependencies and branch/merge gates. The agent owns its bounded conversation/tool loop;
 Flowable retains workflow sequencing and existing approval/worker safeguards.
 This proposal adds no runtime capability or deployment authorization.

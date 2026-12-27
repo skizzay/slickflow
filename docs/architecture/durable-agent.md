@@ -1,7 +1,8 @@
 # Durable remote agent (proposed)
 
 Tracks [Epic #178](https://github.com/skizzay/slickflow/issues/178).
-**Awaiting owner scope review; no child stories or implementation are approved.**
+**Owner authorized story breakdown on 2026-12-27; implementation remains proposed.**
+See the [implementation order and dependencies](../requirements/agent-implementation-plan.md).
 This guide specifies a proposed architecture, not existing endpoints, tables,
 deployment instructions or evidence of recovery. The Epic owns acceptance and
 scope decisions. Repository documentation does not authorize production changes.
@@ -280,12 +281,12 @@ automation. No production database mutation belongs to this planning change.
 
 ## Owner decisions and implementation verification
 
-Before stories, confirm full scope versus conversation-first delivery, service
-deployment, ownership model, initial models/hardware, capacity budgets, tools,
-workspace/artifact retention and integration timing. After scope approval, split
-independently reviewable outcomes while keeping checkpoint/reconciliation
-invariants and meaningful failure tests together. Branch stories from the reviewed
-epic commit; final epic integration still requires human approval.
+The owner authorized child stories for the full proposed capability. Story #180
+records unresolved service deployment, ownership, initial models/hardware, capacity,
+tool and retention choices; affected behavior remains blocked until resolved. The
+implementation plan orders independently reviewable outcomes while keeping atomic
+checkpoint/reconciliation invariants with their failure tests. Story branches start
+from the epic branch; final epic integration still requires human approval.
 
 Implementation must verify isolated PostgreSQL migrations/roles, transactional
 rollback, restart, concurrent claims, stale fences, conflicting replays,

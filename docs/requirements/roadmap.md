@@ -12,17 +12,18 @@ execution activation or merge.
 | 2 | [#129 — Register/unregister project-defined workflows](https://github.com/skizzay/slickflow/issues/129) | Authorized workflow lifecycle operations with project ownership, validation, version identity and preserved history; registration starts no execution. |
 | 3 | [#130 — Trigger execution and advance the next step](https://github.com/skizzay/slickflow/issues/130) | Start or resume the correct registered workflow/run safely, using a trigger model to be discussed with the owner before story breakdown. |
 
-## Agent proposal awaiting scope review
+## Agent Epic with owner-authorized story breakdown
 
 [#178 — Durable remote agent with configurable llama.cpp models](https://github.com/skizzay/slickflow/issues/178)
-is an additional owner-requested proposal, not an approved fourth delivery goal.
-Its [architecture](../architecture/durable-agent.md) covers reuse of the existing
-PostgreSQL database, durable sessions, model profiles, remote access and safe
-resume/reconciliation. Owner scope review precedes child stories; none have been
-created. Ordering relative to #129/#130 is undecided. Conversation/inference can
-be independent; SlickFlow workflow integration depends on accepted contracts and
-merged delivery for those goals and required worker capabilities. This proposal
-does not authorize implementation, workflow activation, deployment or merge.
+has owner-authorized child stories #180–#194. The
+[implementation plan](agent-implementation-plan.md) lists their order, dependencies,
+epic/story branch flow, native Development links and merge-driven closure policy.
+Its [architecture](../architecture/durable-agent.md) remains proposed until delivery.
+Operating decisions are tracked in #180; no production operation or final merge
+is authorized. Ordering relative to #129/#130 is unchanged: independent agent work
+can proceed, while #193's workflow integration depends on those accepted contracts
+and merged delivery plus required worker capabilities. This additional Epic does
+not reprioritize the three existing goals.
 
 ## Integrated deployment baseline
 
