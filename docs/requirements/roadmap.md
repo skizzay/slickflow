@@ -1,7 +1,8 @@
 # Roadmap
 
-The active roadmap has three goal-level Epics. **#128 has been reviewed for story
-breakdown; #129 and #130 still await owner review and have no stories.**
+The active roadmap has three goal-level Epics. **#128 is complete. #129 has an
+owner-authorized story breakdown (#164–#173); #130 remains blocked until #129 is
+fully delivered, independently adopted, accepted and closed.**
 Child stories are created only after the corresponding owner review. Epic creation,
 backlog cleanup and this document do not approve implementation, deployment,
 execution activation or merge.
@@ -9,7 +10,7 @@ execution activation or merge.
 | Order | Epic | Intended outcome |
 |---|---|---|
 | 1 | [#128 — Live control plane, no registered workflows](https://github.com/skizzay/slickflow/issues/128) | A main-built release is actually deployed and healthy with an empty workflow registry; startup/restart does not seed definitions. |
-| 2 | [#129 — Register/unregister project-defined workflows](https://github.com/skizzay/slickflow/issues/129) | Authorized workflow lifecycle operations with project ownership, validation, version identity and preserved history; registration starts no execution. |
+| 2 | [#129 — Register and activate repository-owned workflows](https://github.com/skizzay/slickflow/issues/129) | Authorized workflow lifecycle operations with project ownership, validation, version identity and preserved history; registration starts no execution. |
 | 3 | [#130 — Trigger execution and advance the next step](https://github.com/skizzay/slickflow/issues/130) | Start or resume the correct registered workflow/run safely, using a trigger model to be discussed with the owner before story breakdown. |
 
 ## Integrated deployment baseline
@@ -34,8 +35,8 @@ retained data and history. Goal 1 operational acceptance is recorded for v0.1.0:
 health and independently empty application/engine inventories, controlled restart
 and signed GitHub receipt/classification passed. See the
 [acceptance record](../research/control-plane-live-acceptance-140.md) for evidence
-and limits. Reviewed documentation integration and owner final Epic acceptance
-remain; this record does not auto-close #128. See the
+and limits. All child stories and final documentation are integrated; #128 is
+closed. Its acceptance supplies no standing approval for future operations. See the
 [live inventory and preservation decision](control-plane-deployment.md#goal-1-workflow-inventory-and-preservation)
 for #137 and the separate rollout gates.
 
@@ -80,9 +81,14 @@ Python and mixed-language projects can use different sequences without requiring
 new control-plane implementation per project. Reusable activities/templates may
 be shared. SlickFlow Developer is project-independent.
 
-Agree the definition/source contract, registration interface, authorized actors,
-validation/version semantics and the effect of unregistration on referenced
-versions/history/runs during Epic review. Unregistration does not imply destructive
+The proposed [v1 lifecycle contract](workflow-lifecycle.md) defines the bundle,
+source/authority, API, immutable version, separate activation and retirement
+semantics for implementation in #165–#173. #164 supplies the contract and
+[consumer journey](../user-guide/project-workflows.md); it implements no endpoint.
+SlickFlow's own development workflow is a static authoring target in #129, while
+a separate repository must independently adopt the lifecycle using the guide.
+Real starts, workers, callbacks and concurrent-instance/version-update execution
+wait for #130 after #129 closes. Unregistration does not imply destructive
 engine-history deletion. Registering or unregistering a workflow does not execute
 it; unregistering the last one leaves a healthy service.
 
