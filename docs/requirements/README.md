@@ -20,3 +20,5 @@ Describe what SlickFlow should do, its constraints and acceptance criteria here.
 - [Control-plane CI and publication](../user-guide/control-plane-ci.md) — stable native check names for main protection and exact-main Forgejo publication with OpenBao publisher access, registry binding and digest/run provenance (#112, #135, #148). Read-only verification binds reviewed main integration and immutable native image pairs (#136).
 
 The [control-plane deployment contract](control-plane-deployment.md#forgejo-deployment-authorization) defines independently pinned artifact and deployment-workflow revisions for preserving deployment.
+
+- [Durable agent proposal](../architecture/durable-agent.md) — Epic [#178](https://github.com/skizzay/slickflow/issues/178), awaiting owner scope review before stories; additional proposal without reprioritizing the three delivery goals.

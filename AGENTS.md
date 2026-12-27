@@ -46,6 +46,7 @@ to scope source inspection; a repository-wide scan is not the onboarding path.
 | End-to-end target BPMN, review webhooks and matching Mermaid process views | [Development workflow reference](docs/architecture/workflow-reference.md) — non-executable architecture model |
 | Flowable progression and ticket/repository integration boundaries | [Workflow and provider boundaries](docs/architecture/workflow-boundaries.md) — target design and implementation status |
 | Spring Boot worker OAuth2 settings and principal mapping | [Worker authentication](docs/user-guide/worker-authentication.md) — external identity provider; authentication boundary only |
+| Durable agent sessions, llama.cpp profiles, remote API and recovery | [Durable remote agent](docs/architecture/durable-agent.md) — proposed; Epic #178 awaits owner scope review |
 | Worker API messages, leases, fencing and cancellation | [Worker protocol](docs/requirements/worker-protocol.md) — proposed contract, not implemented endpoints |
 | Initial deployment target, operating decisions and authorization gates | [Control-plane deployment contract](docs/requirements/control-plane-deployment.md) — proposed; host verification and owner decisions pending |
 | Deployable runtime/migration images, revision identity and packaging smoke checks | [Control-plane packaging](docs/user-guide/control-plane-packaging.md) |

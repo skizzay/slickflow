@@ -34,3 +34,5 @@ execution and worker integration remain outside that acceptance.
 - [Private hosting and recovery](../user-guide/control-plane-hosting.md) — scoped DDL/DML identities, migrator-owned schemas and post-migration grants, remote persistence and restart/backup boundaries (#111).
 
 - [Control-plane CI and publication](../user-guide/control-plane-ci.md) — native PostgreSQL/image verification, the independent source guard for main-only publication, the OpenBao publisher exchange, and shared Forgejo registry binding for release verification and hosting (#112, #135, #148).
+
+- [Durable remote agent](durable-agent.md) — proposed PostgreSQL session/checkpoint schema, configurable llama.cpp profiles, authenticated API and reconciliation/resume flow (#178); owner scope review pending.

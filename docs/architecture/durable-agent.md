@@ -1,0 +1,301 @@
+# Durable remote agent (proposed)
+
+Tracks [Epic #178](https://github.com/skizzay/slickflow/issues/178).
+**Awaiting owner scope review; no child stories or implementation are approved.**
+This guide specifies a proposed architecture, not existing endpoints, tables,
+deployment instructions or evidence of recovery. The Epic owns acceptance and
+scope decisions. Repository documentation does not authorize production changes.
+
+## Outcome and boundaries
+
+An authorized remote caller creates a durable session, selects a configured
+llama.cpp model and resumes work after a client disconnect or service restart.
+The agent owns conversation state and its bounded model/tool loop. Flowable owns
+SlickFlow workflow sequencing; an agent result cannot grant approval or establish
+a story merge, deployment or externally verified success.
+
+Use a Java/Spring Boot agent service with a framework-free domain/application
+core and ports for persistence, transactions, inference, tool execution,
+authorization and artifacts. WebFlux HTTP/SSE, scheduling, JDBC, serialization
+and llama.cpp HTTP clients are adapters. Configuration wires implementations.
+Follow the [hexagonal conventions](hexagonal-control-plane.md); keep blocking
+JDBC off event-loop threads and retain imperative transaction boundaries.
+
+```mermaid
+flowchart LR
+    Client[Remote client] --> API[Authenticated agent API]
+    SF[SlickFlow activity adapter] --> API
+    API --> Core[Session and run core]
+    Dispatcher[Run dispatcher] --> Core
+    Core --> DB[(Existing PostgreSQL - agent schema)]
+    Core --> Gateway[Model gateway]
+    Gateway --> Llama[Private llama.cpp servers]
+    Core --> Tools[Tool execution port]
+    Tools --> Worker[Isolated execution workers]
+    Worker --> Artifacts[Workspace and artifact storage]
+```
+
+The dispatcher initially shares the agent process. The service may run on an
+execution host while inference runs on hardware appropriate to the selected
+model. Dedicated deployment is proposed, pending capacity and operating review.
+Workers receive bounded assignments through an API, not database credentials.
+Untrusted job containers never receive the Docker host socket. Credential scopes,
+network access, tool allowlists and execution limits are enforced outside the
+model. Model output is untrusted input, including tool names and arguments.
+
+## PostgreSQL ownership and logical schema
+
+Reuse the existing database with a dedicated `agent` schema, a migration owner,
+a DML-only runtime role and a bounded separate connection pool. Do not alter the
+control plane's datasource search path, existing schema grants or Flowable tables.
+Do not reuse its runtime credentials. No cross-schema foreign keys or writes into
+SlickFlow/Flowable internals: workflow/job references are opaque correlation IDs.
+See [existing persistence ownership](control-plane-persistence.md).
+
+Migration ownership, schema naming compatibility with operational inventory,
+grants and shared capacity require review before implementation. This planning
+change neither introduces a migration nor repairs/replays an existing Flyway V1.
+Implementation must honor the repository's schema lifecycle policy and the
+actual released baseline rather than assume development migration rules apply.
+
+The following is a logical schema specification, not executable SQL. Entity IDs
+are UUIDs, timestamps are timezone-aware, and sequences/versions/fences are
+64-bit integers. Foreign keys enforce local ownership. Requiredness and transition
+constraints must be made executable with the implementing migration and tests.
+
+| Table | Key fields and responsibility |
+|---|---|
+| `session` | ID, project ID, owner issuer/subject, title, workspace ID, OPEN/ARCHIVED status, version, next event sequence, timestamps |
+| `model_profile_revision` | ID, profile key, revision, immutable validated nonsecret configuration, digest, creation time |
+| `run` | ID, session ID, input event sequence, profile revision, instruction/tool-policy revisions, status, next action, checkpoint sequence, version, lease owner/expiry, fence, persisted budgets, optional workflow/job/attempt correlation |
+| `event` | Session ID and sequence, optional run ID, type, payload schema version, bounded JSONB payload or artifact reference, timestamp |
+| `step` | ID, run ID, ordinal, attempt, inference/tool kind, status, exact input manifest reference, result reference, timestamps |
+| `tool_call` | ID, step ID, tool name/version, validated argument reference, stable operation key, execution reference, status, result/evidence reference |
+| `context_snapshot` | ID, session ID, covered event sequence, summary artifact reference, source manifest, summarizer profile revision |
+| `artifact` | ID, project ID, storage key, digest, media type, size, retention class |
+| `command_receipt` | Caller issuer/subject, operation, idempotency key, request digest, resulting resource IDs, durable response status/reference |
+| `outbox` | ID, aggregate ID, event type, bounded payload/reference, delivery status, retry metadata |
+
+Use relational columns for identity, ordering, ownership and execution state;
+JSONB holds versioned message bodies and validated configuration. Large outputs,
+workspace snapshots and files live in artifact storage with controlled access.
+Artifact promotion precedes committing its reference; orphan cleanup handles
+uploads left behind by failed database commits.
+
+Required constraints and indexes:
+
+- Event primary key is session ID plus sequence. Allocate sequences under the
+  session row lock, never by selecting the current maximum.
+- Composite references ensure event runs and run checkpoints belong to the same
+  session. The input points to the committed user event. Nullable run linkage
+  allows user input to be inserted before its run within the same transaction.
+- Unique step identity is run ID, ordinal and attempt. Tool operation keys remain
+  stable across transport retries and result recovery, rather than changing on
+  each execution attempt.
+- A partial unique index permits one nonterminal run per session, including
+  paused, waiting-approval and reconciling states. New turns during an active run
+  are rejected initially; queued turns and branching conversations are excluded.
+- Profile key/revision and command caller/operation/idempotency key are unique.
+  Retain command receipts for the documented retry horizon; expired keys must
+  fail explicitly rather than silently authorize a second external operation.
+- Status vocabulary, valid lease fields and nonnegative counters/budgets have
+  checks. Index claimable runs by state/eligibility time, events by session/sequence,
+  unresolved tools by run/status and outbox entries by delivery eligibility.
+
+Commit events, checkpoint/version changes and outbox records atomically. Do not
+hold a transaction or row lock during inference, remote calls or tool execution.
+The database is authoritative; notifications are only wake-up hints. Event and
+artifact retention must preserve live checkpoint/context dependencies. Shared
+database capacity and availability are an explicit tradeoff, not workload isolation.
+
+## Model registry and inference
+
+Administrators manage a trusted YAML registry, imported as immutable profile
+revisions. Callers select authorized profile keys; they cannot supply arbitrary
+URLs, executable server arguments, model paths or secret values.
+
+| Profile field group | Required identity or limit |
+|---|---|
+| Routing | Trusted endpoint alias and served model identifier |
+| Artifacts | GGUF digest, quantization and optional adapter digests |
+| Compatibility | llama.cpp build, chat-template digest and tool-call adapter version |
+| Capacity | Effective context budget, output-token cap and concurrency allocation |
+| Generation | Sampling settings, stop rules, deadlines and bounded retries |
+| Capabilities | Qualified tool calling, structured output and supported modalities |
+| Credentials | Runtime-resolved secret reference, never secret material |
+
+Initially run one llama-server per loaded model and allocate bounded capacity
+before dispatch. A failed/missing profile leaves work queued or fails with a clear
+availability result; never substitute a different model silently. Router mode,
+automatic loading/eviction and model training are outside initial scope.
+
+llama-server documents OpenAI-compatible chat completions, tool use and prompt
+cache facilities. Compatibility is build/model/template-specific: pin the build,
+verify deployment identity against its trusted manifest and qualify each profile
+with representative calls. Do not assume a model name returned by an endpoint
+proves artifact identity. See the [upstream server documentation](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md).
+
+Pin profile, instructions and tool policy per run. Switch models between runs;
+an explicit model change while paused requires a recorded transition, rebuilt
+context and capability revalidation. Never migrate an in-flight generation.
+
+## Remote API and access
+
+The proposed base is `/api/agent/v1`. Authentication uses an external OAuth2/OIDC
+provider and TLS. Validate issuer, audience and expiry, then enforce project
+membership and resource ownership in application policy. User, SlickFlow-service
+and worker identities have distinct permissions. Session ownership is not workflow,
+repository-write, deployment or approval authority. Keep inference and management
+endpoints private behind the service's trusted network/authentication boundary.
+
+| Method and relative path | Contract |
+|---|---|
+| POST `/sessions` | Create an owned project session |
+| GET `/sessions/{id}` | Read metadata, current run and resource version |
+| POST `/sessions/{id}/runs` | Atomically append user input and enqueue a pinned run |
+| GET `/runs/{id}` | Read durable status/checkpoint and resource version |
+| POST `/runs/{id}/pause` | Request a safe pause |
+| POST `/runs/{id}/resume` | Resume eligible paused work under current authority |
+| POST `/runs/{id}/cancel` | Request cancellation and verified cleanup |
+| GET `/sessions/{id}/events` | Paginated committed history or authenticated SSE |
+| GET `/model-profiles` | List caller-authorized profiles without secrets |
+
+Mutations require an idempotency key; state-sensitive commands also require the
+expected resource version. Same key/content returns the stored receipt; different
+content conflicts. Asynchronous commands return 202 with a resource location.
+Use bounded request sizes, event pagination and per-principal/project quotas.
+Map malformed input to 400, unauthenticated to 401, unauthorized to 403 or
+non-disclosing 404, state/replay conflicts to 409, oversize to 413, throttling to
+429 and temporary service failure to 503. Errors expose a stable code and request
+ID without SQL, prompts, credentials or internal exceptions.
+
+SSE event IDs are committed session sequence numbers; reconnect supports
+`Last-Event-ID` and repeats authorization. Retention gaps return an explicit
+history-gap response with a recoverable snapshot/history cursor. Events expose
+committed messages and progress, never private model reasoning or sensitive raw
+logs. Token drafts are excluded initially. Disconnect does not cancel work.
+
+## Execution and session resume
+
+Run states are QUEUED, RUNNING, PAUSING, PAUSED, WAITING_APPROVAL, RECONCILING,
+CANCELLING, SUCCEEDED, FAILED and CANCELLED. The last three are terminal.
+Next action is separate: request inference, dispatch tool, await result or finalize.
+Budgets bound steps, tokens, wall time, tool duration and remediation/retry count;
+persist consumption so restart cannot reset limits.
+
+1. Persist user input, queued run, pinned configuration and receipt together.
+2. Claim eligible work in a short transaction with a lease and increasing fence.
+3. Assemble and persist an input manifest from instructions, task summary,
+   relevant history, recent messages and unresolved tool exchanges.
+4. Call inference outside the transaction. Validate complete output before
+   committing the assistant message, tool intents and next checkpoint together.
+5. Authorize tools separately, persist dispatch intent and assign bounded work.
+   Initially execute tool calls sequentially; parallel tools need explicit policy.
+6. Commit recovered/verified tool results and advance or finish the bounded loop.
+
+Every checkpoint write checks the current fence, live lease and expected version.
+Server/database time determines expiry. Dispatchers use bounded claims and
+reconciliation; lease expiry is not permission to duplicate execution. A database
+fence rejects stale commits but cannot stop an external system that lacks fencing.
+Before replacement tool execution, establish that the old executor is quiescent.
+
+```mermaid
+flowchart TD
+    A[Expired active run] --> B[Reconcile and fence old writer]
+    B --> C{Outstanding external operation?}
+    C -->|Yes| D[Inspect operation and execution evidence]
+    D --> E{Outcome known and old executor quiescent?}
+    E -->|No| F[Remain reconciling and escalate]
+    E -->|Yes| G[Commit recovered result or authorized retry]
+    C -->|No| H[Rebuild context from committed checkpoint]
+    G --> H
+    H --> I[Acquire new execution lease]
+    I --> J[Continue next permitted step]
+```
+
+| Interruption | Required recovery |
+|---|---|
+| Inference interrupted before commit | Regenerate the uncommitted step; no exact token continuation guarantee |
+| Tool dispatch uncertain | Inspect stable operation key and execution identity before retry |
+| Tool effect succeeded but result commit lost | Recover evidence/result from the external system |
+| Non-idempotent effect remains ambiguous | Stay RECONCILING; escalate rather than replay |
+| Client loses committed command response | Return the stored receipt without repeating work |
+| Cache lost or incompatible | Reconstruct context from durable records |
+| Workspace missing or changed unexpectedly | Block workspace-dependent execution until verified recovery |
+
+Pause/cancel acceptance is distinct from completion. Pause stops at a safe
+boundary after settling in-flight work. Cancellation attempts bounded stop/reap
+and reconciliation; CANCELLED is recorded only after required cleanup is known.
+If completion wins the state transaction, a later cancel reports the terminal
+result. User resume rechecks access, policy, workspace, outstanding operations
+and any upstream assignment/approval validity. It cannot revive a cancelled run,
+expired SlickFlow assignment or invalid approval. There is no automatic approval
+endpoint or model-generated authorization in this proposal.
+
+## Context, artifacts and privacy
+
+Retain the authoritative event history and create versioned summaries with exact
+source coverage. Summaries preserve goals, decisions, completed/outstanding work
+and artifact references; they are not evidence of approvals or external effects.
+Preserve whole tool-call/result relationships. Reserve context for instructions,
+current input, pending operations and output before adding older history. If
+required context cannot fit, compact explicitly or stop for an authorized profile
+change; do not silently discard required instructions or unresolved effects.
+
+Workspace identity includes repository/commit, branch, generation and snapshot
+references for required uncommitted changes. Conversation recovery does not
+recover lost files. Artifact access uses project authorization; define retention,
+deletion, encryption and backup/restore responsibilities before hosting. Store
+minimum necessary content, redact before persistence and exclude credentials and
+private model reasoning. Public evidence contains only sanitized fixtures.
+
+KV/prompt caches are optional disposable acceleration, keyed by exact rendered
+prompt plus compatible artifact/runtime/template/settings identity and security
+boundary. Cache restore failure falls back to context reconstruction. Cache data
+has the same sensitivity as prompts and receives access/retention controls.
+
+## SlickFlow integration, dependencies and exclusions
+
+A SlickFlow activity submits immutable workflow/job/attempt/fence correlation,
+approval references and bounded capabilities. Validate current assignment authority
+before accepting work and before each effect; client-supplied IDs grant nothing.
+Durable outbox delivery and idempotent result acceptance bridge service boundaries;
+there is no distributed transaction or claim of atomic cross-service completion.
+Flowable advances only after its own verified guards accept a result. Preserve the
+[worker recovery contract](../requirements/worker-protocol.md) and
+[workflow ownership](workflow-boundaries.md).
+
+Conversation/inference delivery can be independent of workflow activation.
+Integration depends on accepted contracts and merged delivery under
+[#129](https://github.com/skizzay/slickflow/issues/129) and
+[#130](https://github.com/skizzay/slickflow/issues/130), plus required worker
+dispatch/recovery capabilities. Proposed documents are not implemented dependency
+evidence. This Epic does not reprioritize those goals or authorize deployment.
+
+Excluded initially: new identity infrastructure, arbitrary client inference
+endpoints, automatic model selection/fallback, model training, router/cache
+infrastructure, token streaming, conversation forks, multi-agent delegation,
+exactly-once external effects, autonomous merges/deployments and full issue-to-PR
+automation. No production database mutation belongs to this planning change.
+
+## Owner decisions and implementation verification
+
+Before stories, confirm full scope versus conversation-first delivery, service
+deployment, ownership model, initial models/hardware, capacity budgets, tools,
+workspace/artifact retention and integration timing. After scope approval, split
+independently reviewable outcomes while keeping checkpoint/reconciliation
+invariants and meaningful failure tests together. Branch stories from the reviewed
+epic commit; final epic integration still requires human approval.
+
+Implementation must verify isolated PostgreSQL migrations/roles, transactional
+rollback, restart, concurrent claims, stale fences, conflicting replays,
+cross-project access, SSE reconnect/gaps, model-profile pinning/capabilities,
+context reconstruction without caches and workspace loss. Inject crashes before
+and after external dispatch, effect completion and result commit. Test pause,
+cancel/completion races, unknown effects and durable outbox redelivery. Never use
+the live database or secrets as test fixtures. Exact executable SQL/YAML/command
+examples must share tested source when introduced; this proposal contains none.
+
+Operational acceptance additionally requires reviewed capacity, backup/restore,
+retention and security decisions. Proposed behavior is not verified until those
+checks and the relevant implementation evidence exist.

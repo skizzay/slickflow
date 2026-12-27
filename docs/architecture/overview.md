@@ -58,3 +58,12 @@ Codex unattended authentication/billing, Copilot review event behavior, branch p
 
 See [control-plane persistence](control-plane-persistence.md) for
 implemented schema ownership, migration modes, version pins and remaining boundaries.
+
+## Durable agent proposal
+
+[The durable agent architecture](durable-agent.md) proposes a remotely accessible
+llama.cpp-backed agent with its own schema in the existing PostgreSQL database.
+Epic [#178](https://github.com/skizzay/slickflow/issues/178) awaits owner scope
+review before stories. The agent owns its bounded conversation/tool loop;
+Flowable retains workflow sequencing and existing approval/worker safeguards.
+This proposal adds no runtime capability or deployment authorization.
