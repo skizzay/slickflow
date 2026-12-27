@@ -4,7 +4,7 @@ Instructions for people setting up and using SlickFlow belong here.
 
 Planned topics: installation, connecting a repository, approving work, following execution and reviewing results. Further setup instructions will be added as those capabilities become available.
 
-- [Project-owned workflow journey](project-workflows.md) — proposed #129 onboarding, validation, separate registration/activation, retirement and verification plan; no runnable lifecycle instructions yet.
+- [Project-owned workflows](project-workflows.md) — concepts, project/control-plane responsibilities, source bundles, lifecycle interactions, version updates and recovery; proposed behavior, not runnable setup instructions.
 
 - [Local control-plane bootstrap](local-control-plane.md) — migrate the database, start with an empty registry (#134), and check the local health endpoint. Includes prerequisites for optional legacy execution and configured signed-event dispatch.
 

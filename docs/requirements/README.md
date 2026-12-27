@@ -2,7 +2,7 @@
 
 Describe what SlickFlow should do, its constraints and acceptance criteria here. GitHub issues track individual implementation work.
 
-- [Repository workflow lifecycle](workflow-lifecycle.md) — proposed #129 v1 bundle, ownership, immutable version, activation, retirement and API contract; #130 remains blocked.
+- [Repository workflow lifecycle](workflow-lifecycle.md) — proposed v1 bundle, ownership, immutable versions, authorization, activation, retirement and API semantics; implementation status and delivery tracking are in the roadmap.
 
 - [Roadmap](roadmap.md) — three goal Epics: delivered live workflow-free control plane with final Epic acceptance unconfirmed (#128), lifecycle contract and owner-authorized stories (#129), then execution/next-step triggers (#130) only after #129 closes.
 - [Staged review and feedback](review-and-feedback.md) — proposed QA, specialist-agent and human gates, a separate feedback store and governed skill improvement (#100).

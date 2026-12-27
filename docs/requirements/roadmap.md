@@ -95,6 +95,25 @@ wait for #130 after #129 closes. Unregistration does not imply destructive
 engine-history deletion. Registering or unregistering a workflow does not execute
 it; unregistering the last one leaves a healthy service.
 
+### Workflow lifecycle delivery and verification
+
+This is the acceptance plan, not a report of completed tests. Each implementing
+story must update current-status documentation and exact-example tests together.
+
+| Promise | Required evidence | Owner |
+|---|---|---|
+| Repository ownership and scoped operations | Two-repository identity/isolation tests; actual issuer/source access preflight. | #165 |
+| Supported reproducible bundle and clear errors | Exact shared-source valid/invalid examples, bounds/digest/resource/declaration validation. | #166 |
+| Immutable inactive registration | Database/Flowable atomicity, duplicate/conflict tests, retained content and restart; zero execution effects. | #167 |
+| Public registration and inspection | Authenticated API integration checks using the actual consumer interface. | #168 |
+| Separate activation/replacement | Revision/replay/concurrency, restart and unchanged-reference fixtures; zero process/job effects. | #169 |
+| Retirement/restoration and empty healthy registry | Public lifecycle tests, retained versions/history, restart and last-workflow retirement. | #170 |
+| Instructions match behavior | Every exact snippet/shared source tested; full supported lifecycle journey; troubleshooting/permissions documented. | #171 |
+| Usable released service | Exact main-built release and compatible deployment/health/receipt evidence; execution remains disabled. | #172 |
+| Another project can adopt it | Independent repository follows the published guide; fix all undocumented gaps and retain sanitized results. | #173 |
+| Real starts/concurrency/versioned callbacks | Real performer execution and instances using their pinned versions. | #130, only after #129 closes |
+
+
 ## Goal 3 — Start and advance execution
 
 Discuss the trigger model with the owner before defining stories: manual commands,

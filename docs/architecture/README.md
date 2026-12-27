@@ -2,7 +2,7 @@
 
 System structure, component boundaries, contracts and design decisions belong here.
 
-- [Workflow lifecycle boundary](workflow-lifecycle.md) — proposed #129 core/ports/adapters, inert engine registration and future execution/consumer boundaries.
+- [Workflow lifecycle architecture](workflow-lifecycle.md) — proposed project/control-plane interactions, core/adapter boundaries, atomic persistence and separation of lifecycle management from future execution.
 
 - [Architecture overview](overview.md) — control/execution boundaries; default epic/story branches return to their bases, with explicitly instructed release-staging exceptions.
 

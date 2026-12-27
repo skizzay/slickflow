@@ -1,11 +1,16 @@
 # Repository workflow lifecycle v1
 
-Proposed implementation contract for [#164](https://github.com/skizzay/slickflow/issues/164)
-under [Epic #129](https://github.com/skizzay/slickflow/issues/129). Review/merge of
-this contract selects the v1 design; it does not implement these operations.
-The deployed v0.1.0 service currently provides receipt/classification only.
-The [consumer journey](../user-guide/project-workflows.md) is planning guidance,
-not an executable setup guide. #129 must be accepted and closed before #130 work.
+This proposed contract defines how repositories publish immutable workflow
+versions and separately select the version eligible for future starts. It covers
+ownership, source validation, authorization, lifecycle state and retention.
+Registration describes a process; activation makes a version eligible. Neither
+operation executes it.
+
+**Implementation status:** these lifecycle operations are not yet implemented.
+The deployed service provides authenticated webhook receipt/classification with
+execution disabled. The [consumer guide](../user-guide/project-workflows.md)
+explains the concepts and interactions; the [roadmap](roadmap.md#goal-2--workflow-registration-and-unregistration)
+tracks implementation and acceptance separately from this specification.
 
 ## Portability boundary
 
@@ -19,8 +24,8 @@ preserve committed bytes rather than applying local line-ending conversions.
 
 A project's future activity performers may need project-specific tools or a
 particular execution platform. Those requirements belong to the activity's
-capability contract, not lifecycle enrollment, registration or activation. #129
-does not provision performers. Control-plane packaging, supported host platforms,
+capability contract, not lifecycle enrollment, registration or activation. Lifecycle
+management does not provision performers. Control-plane packaging, supported host platforms,
 container/kernel requirements and operational setup belong in the
 [deployment/operator guide](../user-guide/control-plane-hosting.md), not this
 consumer contract.
@@ -39,8 +44,8 @@ issuer, with the configured SlickFlow audience and expiry. Existing worker scope
 and webhook signature validation do not grant lifecycle authority. GitHub Actions
 may obtain a lifecycle credential through the configured issuer's federation;
 SlickFlow does not issue credentials or accept an arbitrary GitHub ID token as a
-lifecycle access token. #165 verifies the actual issuer, caller and source access
-before dependent project adoption.
+lifecycle access token. Enrollment must establish and verify the actual issuer,
+caller grants and repository source access before a project can use the API.
 
 Trusted server configuration maps issuer/subject to repository grants. Four
 permissions are distinct: `slickflow.lifecycle.repositories.manage`,
@@ -75,9 +80,9 @@ server to run code, fetch arbitrary URLs or resolve mutable branch content as th
 version. A registration from CI requests publication; the server corroborates
 repository/source authority and exact bytes independently.
 
-The manifest has the following logical fields. #166 supplies the exact tested
-serialized example and formal validation schema; it cannot change these semantics
-without updating this contract in the same reviewed PR.
+The manifest has the following logical fields. A formal validation schema and
+tested serialized examples are not yet available; this field specification defines
+the intended semantics rather than a ready-to-use configuration.
 
 | Field | Contract |
 |---|---|
@@ -100,17 +105,32 @@ Optional human version labels are request metadata, not process routing fields.
 JSON Schema uses the 2020-12 dialect with local references only; external refs and
 custom executable validators are unsupported. Definition data includes no secret
 values. Capability/credential references declare a typed contract, never grant
-permission or name a Java class, shell executable or unrestricted endpoint. #129
-validates their identity/version/schema only; no online capability catalog or
-performer availability is required. #130 supplies authorized runtime resolution.
+permission or name a Java class, shell executable or unrestricted endpoint. Bundle
+validation checks their identity/version/schema only; no online capability catalog
+or performer availability is required. Runtime resolution requires a separately
+authorized execution service.
 
 The bundle digest hashes a canonical JSON array of file descriptors sorted by
-UTF-8 relative-path bytes. Each descriptor has `path`, `length` and `sha256`: the relative path, integer
-byte length and lowercase SHA-256 hex of exact file bytes. Serialize descriptor keys in that order, no extra
-whitespace, UTF-8 text without Unicode escaping and no terminal newline; hash
-those array bytes with SHA-256. Preserve original file bytes; changing whitespace
-or any resource changes the digest. Source commit/path and repository identity
-are recorded separately, not trusted because they appear in a manifest.
+UTF-8 relative-path bytes. Each descriptor contains exactly `path`, `length` and
+`sha256` in that key order: the repository-relative path, nonnegative byte length
+and lowercase SHA-256 hex of the exact file bytes. The canonical encoding is:
+
+- Array/object delimiters, colons and commas are literal ASCII, without whitespace,
+  a byte-order mark or a terminal newline.
+- Integers use ASCII decimal digits with no sign, exponent or leading zero except
+  the value zero itself.
+- Strings use double-quote delimiters. Escape a quote as backslash followed by
+  quote and a backslash as two backslashes. Encode each control character U+0000
+  through U+001F as backslash, lowercase `u`, and its four lowercase hexadecimal
+  digits; short escape forms are never used. Do not escape `/` or any other
+  character. Encode all remaining Unicode scalar values directly as UTF-8, with
+  no Unicode normalization. Invalid Unicode and unpaired surrogates are rejected.
+
+SHA-256 of those exact array bytes is the bundle digest. These rules select one
+encoding rather than a serializer's default JSON output. Preserve original file
+bytes; changing whitespace or any resource changes the digest. Source commit/path
+and repository identity are recorded separately, not trusted because they appear
+in a manifest.
 
 ## Supported process and declaration subset
 
@@ -126,7 +146,8 @@ implement an executor. No repository-supplied script, Java delegate, class name,
 listener, expression language, timer start/job, event subscription deployment,
 subprocess/call activity or engine extension is accepted. XML DTDs and external
 entities are forbidden. Registration must not create instances, timer jobs or
-external effects. #167 integration tests enforce this against the engine.
+external effects. Engine integration tests must verify these absence-of-execution
+invariants, including after failed or duplicate registration.
 
 Branch predicates are typed declarations over named workflow/activity inputs or
 results: equality, membership, existence, conjunction and disjunction. They are
@@ -144,16 +165,16 @@ number, pull-request number, ref and label name; repository/integration scope is
 fixed by enrollment, not chosen by a predicate. Equality/membership/existence and
 bounded conjunction/disjunction use the same non-executable predicate grammar.
 Every referenced field has a declared type; missing/unknown fields or operators
-are validation errors. #130 must implement the corresponding normalized event
-data contract before enabling these declarations for execution; today's minimal
-inbox metadata is not assumed sufficient.
+are validation errors. Execution must implement the corresponding normalized
+event data contract before enabling these declarations; today's minimal inbox
+metadata is not assumed sufficient.
 
 A continuation declares the required instance identity and expected activity/
 result or work-reference correlation fields. Registration validates schema paths
 and types, but does not resolve an instance, call an endpoint or consume an event.
 Delivery identity and business correlation are distinct. No instance authority or
 approval can be manufactured from an incoming label or activity result. A human
-approval wait requires independently authenticated human evidence in #130.
+approval wait requires independently authenticated human evidence during execution.
 
 ## Identity and immutable registration
 
@@ -175,9 +196,10 @@ application registrations; failure rolls back the shared transaction.
 
 ## Lifecycle operations and concurrency
 
-The public interface is a versioned lifecycle HTTP API; #168 and #171 deliver
-the tested routes/client examples. V1 requires the operation contracts below,
-not a UI or a new general SDK. The client/CI helper is a thin consumer of this API.
+The public interface is a versioned lifecycle HTTP API. Its proposed operations
+are specified below; tested invocations and client instructions are not yet
+available. A client/CI helper consumes this API without depending on internal
+classes. V1 does not require a UI or a general SDK.
 
 | Operation | Required behavior |
 |---|---|
@@ -235,7 +257,7 @@ malformed request syntax is 400. Do not expose private source or credentials in
 errors. Reads and failed requests create no lifecycle revision. Accepted results
 identify durable state, not merely a queued publication request.
 
-## Version retention and the #130 boundary
+## Version retention and execution boundary
 
 The workflow is registered or unregistered, independently of an active selection.
 A registered workflow has zero or one active version. All retained versions stay
@@ -244,13 +266,14 @@ resource or engine-history deletion. An empty operational registry means zero
 registered workflows. A registered but inactive workflow still exists; retained
 versions of unregistered workflows do not make the operational registry nonempty.
 
-A lifecycle change never rewrites an immutable reference target. #129 verifies
-this with fixtures/contract tests; it does not require a new instance table or
-working executor. #130 later gives each independent invocation a version ID, work
-context and engine-instance ID, retaining completed history. Multiple instances
+A lifecycle change never rewrites an immutable reference target. Retention can
+be verified independently of a working executor using reference fixtures and
+contract tests. Future execution gives each independent invocation a version ID,
+work context and engine-instance ID, retaining completed history. Multiple instances
 may reference one version; no definition/version singleton constraint is allowed.
 Deactivation/unregistration prevents future starts but must not break existing
-continuation contracts; real continuations are demonstrated in #130.
+continuation contracts. Exact execution and continuation interfaces remain future
+work; they are not lifecycle endpoints.
 
 ## Chosen scope and tradeoffs
 
@@ -259,11 +282,11 @@ server-fetched immutable repository bundles over arbitrary uploads; a public API
 and thin project CI/client over polling all repositories; one active version over
 branch/environment activation selectors; explicit optimistic conflicts over last
 writer wins; and retained versions over garbage collection. These choices keep
-#129 independently deliverable. Larger formats, subworkflows, scheduled starts,
+lifecycle management independently usable. Larger formats, subworkflows, scheduled starts,
 new providers, dynamic capability discovery, execution, cancellation/migration and
 physical purge require separately reviewed extensions.
 
-The [architecture boundary](../architecture/workflow-lifecycle.md) defines ports,
-transactions and engine isolation. The consumer guide maps these proposed
-behaviors to #165–#173 verification and independent adoption. #164 does not claim
-an implemented API, completed onboarding or operational execution capability.
+The [architecture boundary](../architecture/workflow-lifecycle.md) explains ports,
+transactions and engine isolation. The consumer guide explains how a project uses
+these proposed behaviors. Neither document claims an implemented API, completed
+onboarding or operational execution capability.

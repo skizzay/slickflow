@@ -1,9 +1,16 @@
-# Workflow lifecycle boundary
+# Workflow lifecycle architecture
 
-Target architecture for [#129](https://github.com/skizzay/slickflow/issues/129),
-specified by the [v1 lifecycle contract](../requirements/workflow-lifecycle.md).
-This feature is proposed, not implemented by the documentation story #164.
-The existing live service continues receipt/classification with execution disabled.
+SlickFlow separates project-owned process source from trusted lifecycle state.
+A project commits its workflow; the control plane authenticates requests, fetches
+and validates the exact source, and retains immutable versions and activation
+state. The [lifecycle contract](../requirements/workflow-lifecycle.md) specifies
+precise rules; the [consumer guide](../user-guide/project-workflows.md) explains
+what repository maintainers do.
+
+**Status:** lifecycle registration and activation are proposed, not implemented.
+The live service receives and classifies authenticated webhooks with execution
+disabled. The [roadmap](../requirements/roadmap.md#goal-2--workflow-registration-and-unregistration)
+tracks delivery; the architecture below describes the intended boundaries.
 
 Lifecycle ports and repository bundle identities do not depend on an OS, CPU
 architecture, container runtime or host filesystem layout. Java, Spring and
@@ -15,7 +22,7 @@ ownership or activation semantics.
 
 ## Project and control-plane boundary
 
-This is the proposed #129 interaction boundary, not a report of deployed lifecycle
+This is the proposed lifecycle interaction boundary, not a report of deployed lifecycle
 endpoints. The user project owns its definition and chooses when to request
 registration or activation; SlickFlow owns authorization and durable lifecycle
 state. The source-read credential and caller access credential are separate.
@@ -31,7 +38,7 @@ flowchart LR
     end
     Issuer["External identity issuer"]
     Operator["Platform operator"]
-    subgraph SlickFlow["SlickFlow control plane — proposed #129"]
+    subgraph SlickFlow["SlickFlow control plane — proposed lifecycle"]
         API["Lifecycle HTTP API and authorization"]
         Source["Repository source adapter"]
         Validate["Bounded bundle validation"]
@@ -58,7 +65,7 @@ boundary; SlickFlow's own repository uses the same consumer interface.
 ## Invocation paths and execution boundary
 
 The solid path below describes today's receipt/classification service. Dashed
-paths describe proposed lifecycle operations (#129) and later execution (#130).
+paths describe proposed lifecycle operations and later execution.
 They are separate invocations: a webhook is not a lifecycle registration request,
 and activation is not a start command. Execution remains disabled today.
 
@@ -68,10 +75,10 @@ flowchart TD
     subgraph Control["SlickFlow control plane"]
         Receipt["Current: authenticate, persist and classify receipt"]
         Inbox[("Current durable webhook inbox")]
-        Lifecycle["Proposed #129: lifecycle API"]
+        Lifecycle["Proposed: lifecycle API"]
         Active[("Retained definitions and active selection")]
-        Routing["Future #130: authorize and match start or continuation"]
-        Instance["Future #130: independent instance pinned to version"]
+        Routing["Future: authorize and match start or continuation"]
+        Instance["Future: independent instance pinned to version"]
         Receipt --> Inbox
         Lifecycle -.->|register and separately activate| Active
         Inbox -.->|future event processing| Routing
@@ -84,12 +91,13 @@ flowchart TD
     Performer -.->|future correlated result for pinned instance| Routing
 ```
 
-#130 must define the exact manual-start/result interfaces and implement event
+The execution service must define the exact manual-start/result interfaces and implement event
 matching, authorization, idempotency and instance correlation. The arrows do not
 specify runnable endpoints or imply that GitHub executes project workflow bundles.
 New starts select the eligible version atomically; continuations retain their
 instance's version even after activation changes. Multiple instances may share
-one version. No #130 implementation is a prerequisite for #129 acceptance.
+one version. Lifecycle registration and activation remain independently usable
+without an execution service.
 
 ## Core and adapters
 
@@ -109,11 +117,14 @@ a generic provider/plugin framework or replace the existing control-plane stack.
 
 ## Persistence and consistency
 
-Repository ownership, stable workflow identity, retained immutable versions and
-activation history implement the first four responsibilities in the proposed
-seven-table model. Exact physical tables are decided in the persistence story;
-retain current evidence and compatibility rather than dropping legacy tables.
-Development story/Epic/approval records are not mandatory workflow owners.
+Lifecycle persistence has four responsibilities: identify enrolled repositories,
+identify each repository's workflows, retain immutable versions, and record active
+selection changes. A version includes source provenance, original resource bytes,
+content digest and its exact engine definition ID. Activation history records who
+changed selection and when. Idempotency outcomes and lifecycle revisions make
+retries and concurrent mutations deterministic. Exact physical table mappings are
+not yet implemented; these are storage responsibilities, not a claim about the
+current schema. Development issues or approval records do not own workflows.
 
 Register uses a transaction covering uniqueness checks, inert engine deployment,
 version identity/content and the request outcome. A failure after engine work
@@ -141,28 +152,30 @@ is irrelevant to registration/activation correctness.
 
 ## Future execution boundary
 
-#130 consumes retained version IDs and activation state only after #129 is fully
-accepted and closed. It owns atomic start-time selection, incoming-event effect
-idempotency, independent invocation identities, pinned continuation routing and
-performer execution. Its multiple instances can all reference one retained version.
+The future execution service consumes retained version IDs and activation state.
+It owns atomic start-time selection, incoming-event effect idempotency, independent
+invocation identities, pinned continuation routing and performer execution.
+Multiple instances can reference one retained version without sharing run state.
 
-Do not implement workflow-instance/event-application services, callback routers,
-job leases or worker provisioning merely to test #129 retention. Use compatible
-persistence fixtures or contract doubles to show unchanged immutable references.
-The engine remains the authority for process position; application lifecycle
-state is not a second workflow sequencer.
+For example, switching activation from A to B changes future-start selection;
+a result arriving for an instance pinned to A still resolves A's retained activity
+contract. The engine remains the authority for process position; application
+lifecycle state records identity and eligibility rather than becoming a second
+workflow sequencer. Lifecycle retention is verifiable with reference fixtures
+without provisioning workers or implementing callback routing.
 
-## Bootstrap and evidence boundaries
+## SlickFlow's own workflow and independent adoption
 
-SlickFlow's own development workflow uses the same repository bundle and lifecycle
-interface as the independent consumer. #129 documents/validates its static stages:
-authorized work intake, isolated work, checks, PR publication, bounded feedback,
-human review/merge wait and outcome/queue progression. These are declarations;
-#130 supplies runtime implementations after #129 closure. No self-approval or
-SlickFlow-only privileged start path is introduced.
+SlickFlow's repository is a consumer of the same bundle and lifecycle interface
+as another project. Its planned development process declares work intake,
+isolated implementation, checks, PR publication, bounded feedback and human
+review/merge waits. Describing these stages neither installs performers nor
+grants self-approval, merge or deployment authority. Execution is a separate
+capability that is not yet available through this lifecycle design.
 
-A private operator record identifies the selected independent repository, current
-access observations and missing source/identity prerequisites. Public docs contain
-only generic adoption requirements; no private repository identity, tokens or
-host details. #165 resolves onboarding capabilities early; #173 follows the guide
-from that repository and records actual adoption separately from fixtures.
+An independent repository must be able to use the public consumer interface
+without internal class imports, manual SQL or undocumented administrator actions
+for each update. Enrollment/source/identity access is checked before adoption;
+private repository identities and operational evidence remain outside public
+source. Successful adoption demonstrates both behavior and the completeness of
+the consumer instructions, rather than merely the correctness of internal tests.

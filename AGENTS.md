@@ -38,7 +38,7 @@ to scope source inspection; a repository-wide scan is not the onboarding path.
 |---|---|
 | Java package layout, ports, adapters and wiring boundaries | [Hexagonal control plane](docs/architecture/hexagonal-control-plane.md) |
 | PostgreSQL, workflow-free startup, retained registrations, bounded bootstrap removal and engine/domain transactions | [Control-plane persistence](docs/architecture/control-plane-persistence.md) |
-| Repository-owned bundle/version/lifecycle API contract and ownership/retention rules | [Workflow lifecycle requirements](docs/requirements/workflow-lifecycle.md) — proposed #129 v1 contract; no runtime execution |
+| Repository-owned bundle/version/lifecycle API contract and ownership/retention rules | [Workflow lifecycle requirements](docs/requirements/workflow-lifecycle.md) — proposed v1 contract; no runtime execution |
 | Lifecycle core/adapter/transaction boundaries and consumer adoption journey | [Workflow lifecycle architecture](docs/architecture/workflow-lifecycle.md) and [project workflow journey](docs/user-guide/project-workflows.md) — proposed, not implemented |
 | Webhook authentication, inbox and asynchronous processing | [Webhook inbox](docs/architecture/webhook-inbox.md) |
 | Human plan approval, trusted pins and invalidation | [Manual plan approval](docs/architecture/manual-plan-approval.md) |
@@ -78,6 +78,13 @@ behavior, contracts, configuration, build/run/test commands and operational limi
   navigation when guides, entry points, package boundaries or file locations
   change. A new agent must be able to follow links to the relevant guide without
   scanning the repository. Keep detailed knowledge in one canonical guide.
+- Write canonical guides for human readers as well as agents. Explain concepts,
+  responsibilities, interactions, outcomes and recovery without requiring issue
+  lookup. Keep ticket ownership, dependencies and acceptance checklists in the
+  roadmap/issues/PR, and use descriptive cross-links for system details. State
+  availability explicitly; do not present proposed behavior as operational.
+  Prefer one canonical explanation over duplicate human/agent specifications;
+  agent navigation or skills should link it rather than copy its contracts.
 - Document the current structure and behavior. Distinguish proposed, implemented
   and verified behavior; remove stale instructions. Update existing Mermaid
   diagrams when their flow changes, and add one when it materially clarifies a
