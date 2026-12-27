@@ -1,8 +1,9 @@
 # Roadmap
 
-The active roadmap has three goal-level Epics. **#128 is complete. #129 has an
-owner-authorized story breakdown (#164–#173); #130 remains blocked until #129 is
-fully delivered, independently adopted, accepted and closed.**
+The active roadmap has three goal-level Epics. **#128 has delivered its operational
+outcome; its final owner acceptance remains unconfirmed by the linked acceptance
+record. #129 has an owner-authorized story breakdown (#164–#173); #130 remains
+blocked until #129 is fully delivered, independently adopted, accepted and closed.**
 Child stories are created only after the corresponding owner review. Epic creation,
 backlog cleanup and this document do not approve implementation, deployment,
 execution activation or merge.
@@ -35,8 +36,10 @@ retained data and history. Goal 1 operational acceptance is recorded for v0.1.0:
 health and independently empty application/engine inventories, controlled restart
 and signed GitHub receipt/classification passed. See the
 [acceptance record](../research/control-plane-live-acceptance-140.md) for evidence
-and limits. All child stories and final documentation are integrated; #128 is
-closed. Its acceptance supplies no standing approval for future operations. See the
+and limits. All child stories and final documentation are integrated. The #128
+issue is closed, but its final-acceptance description still records owner
+acceptance as pending; closure alone is not evidence of that approval. Operational
+acceptance supplies no standing approval for future operations. See the
 [live inventory and preservation decision](control-plane-deployment.md#goal-1-workflow-inventory-and-preservation)
 for #137 and the separate rollout gates.
 
