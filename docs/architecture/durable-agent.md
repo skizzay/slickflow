@@ -5,7 +5,10 @@ Tracks [Epic #178](https://github.com/skizzay/slickflow/issues/178).
 See the [implementation order and dependencies](../requirements/agent-implementation-plan.md).
 This guide specifies a proposed architecture, not existing endpoints, tables,
 deployment instructions or evidence of recovery. The Epic owns acceptance and
-scope decisions. Repository documentation does not authorize production changes.
+scope decisions. [Story delivery tooling](../user-guide/agent-story-delivery.md)
+validates native PR links and explicitly reconciles accepted merged child delivery;
+it does not implement the proposed agent runtime. Repository documentation does
+not authorize production changes.
 
 ## Outcome and boundaries
 

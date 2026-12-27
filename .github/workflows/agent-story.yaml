@@ -1,0 +1,28 @@
+name: Agent story delivery
+
+on:
+  pull_request:
+    branches: ['epic/178']
+    types: [opened, reopened, synchronize, edited, ready_for_review, review_requested, review_request_removed]
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  validate:
+    name: Validate agent story linkage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Test delivery guards
+        run: python3 -m unittest discover -s scripts/tests -p test_agent_story_delivery.py -v
+      - name: Validate native linkage and target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: python3 scripts/reconcile_agent_story.py "$PR_NUMBER"

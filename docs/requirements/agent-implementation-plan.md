@@ -107,16 +107,18 @@ flowchart TD
 
 GitHub closing keywords are not sufficient for PRs targeting a nondefault branch.
 See [GitHub's linking rules](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue).
-#181 delivers narrowly scoped linkage/base validation and merge reconciliation;
-it does not enable automatic merging. Its bootstrap closure must be performed
-explicitly after verifying its own PR merged and acceptance was delivered.
+#181 provides [read-only native PR validation and explicit delivery reconciliation](../user-guide/agent-story-delivery.md).
+The command verifies exact accepted head/base pins and closes only a verified
+merged child; it does not enable automatic merging or automatic event-driven
+closure. Its own bootstrap uses the same explicit reconciliation after accepted
+merged delivery.
 
 For every story, verify the actual merged PR, `epic/178` base, expected head,
 native Development link and completed acceptance, then close that child issue as
 completed while retaining its merged PR association. Retry closure idempotently.
-Until the handler is implemented and active, perform this verification and closure
-explicitly. Never close from a draft/open/closed-unmerged PR or close the parent
-Epic because a child merged. No PRs have merged as part of this planning change.
+The delivered path is an explicit operator command with acceptance attestation,
+not a privileged automatic workflow. Never close from a draft/open/closed-unmerged PR or close the parent
+Epic because a child merged. The validation workflow is read-only and does not install branch protection.
 
 The parent #178 closes only after all accepted outcomes and dependencies are
 verified and its final epic PR merges with human approval. The existing draft

@@ -2,6 +2,8 @@
 
 Instructions for people setting up and using SlickFlow belong here.
 
+- [Agent story delivery](agent-story-delivery.md) — #181 native Development linkage, read-only PR validation and explicit accepted-merge child issue reconciliation.
+
 Planned topics: installation, connecting a repository, approving work, following execution and reviewing results. Further setup instructions will be added as those capabilities become available.
 
 - [Local control-plane bootstrap](local-control-plane.md) — migrate the database, start with an empty registry (#134), and check the local health endpoint. Includes prerequisites for optional legacy execution and configured signed-event dispatch.
