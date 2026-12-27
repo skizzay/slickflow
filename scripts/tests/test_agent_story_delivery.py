@@ -52,6 +52,9 @@ def merged_pull_request():
                   "totalCount": 2, "nodes": [{"oid": BASE}, {"oid": HEAD}]}})
     # The target may have advanced after merge; closure uses the immutable merge parent.
     pr["baseRefOid"] = "d" * 40
+    pr["reviewRequests"]["nodes"] = []
+    pr["reviews"]["nodes"] = [{"author": {"login": "copilot-pull-request-reviewer[bot]"},
+                                "state": "COMMENTED", "commit": {"oid": HEAD}}]
     return pr
 
 
@@ -178,6 +181,23 @@ class AgentStoryDeliveryTest(unittest.TestCase):
             "-f", "state=closed", "-f", "state_reason=completed",
         )])
         self.assertEqual(len([call for call in api.calls if call[0] == "graphql"]), 2)
+
+    def test_pending_stale_or_dismissed_review_cannot_authorize_closure(self):
+        for kind in ("pending_only", "stale", "dismissed"):
+            with self.subTest(kind=kind):
+                pr = merged_pull_request()
+                pr["reviewRequests"]["nodes"] = [{"requestedReviewer": {"login": "Copilot"}}]
+                if kind == "pending_only":
+                    pr["reviews"]["nodes"] = []
+                elif kind == "stale":
+                    pr["reviews"]["nodes"][0]["commit"]["oid"] = "f" * 40
+                else:
+                    pr["reviews"]["nodes"][0]["state"] = "DISMISSED"
+                api = FakeGitHub(pr)
+                self.assertEqual(delivery.reconcile(201, api=api)["action"], "validated")
+                with self.assertRaises(ValueError):
+                    self.close(api)
+                self.assertFalse(api.writes)
 
     def test_squash_merge_with_accepted_parent_is_supported(self):
         pr = merged_pull_request()

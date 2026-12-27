@@ -116,7 +116,11 @@ python3 "TRUSTED_DIRECTORY/scripts/reconcile_agent_story.py" PR_NUMBER --close -
 
 Only this explicit mode has a write operation. It repeats native linkage/review
 validation and requires a non-draft MERGED PR, merge time, a non-bot user merger,
-the accepted PR head, and a merge commit whose first parent is the accepted base.
+the accepted PR head, a submitted non-dismissed Copilot review on that exact head,
+and a merge commit whose first parent is the accepted base. A pending reviewer
+request suffices only for read-only readiness diagnostics; it cannot authorize
+closure. A submitted review is still not proof that its findings were addressed:
+the operator must verify acceptance and resolved feedback separately.
 Two-parent merges also require the accepted head as second parent. Squash merges
 are supported. A moved epic tip does not invalidate the immutable merge-parent
 check; rebased histories that do not preserve the reviewed base fail closed and

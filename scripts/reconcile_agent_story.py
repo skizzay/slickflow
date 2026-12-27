@@ -60,6 +60,15 @@ def read_pull_request(number, api):
     return pr
 
 
+def current_copilot_review(pr):
+    return any(
+        (node["author"] or {}).get("login", "").lower() in COPILOT_LOGINS
+        and node["state"] in {"APPROVED", "CHANGES_REQUESTED", "COMMENTED"}
+        and node["commit"] and node["commit"]["oid"] == pr["headRefOid"]
+        for node in pr["reviews"]["nodes"]
+    )
+
+
 def validate(pr):
     if (pr["baseRepository"]["nameWithOwner"] != REPOSITORY
             or not pr["headRepository"]
@@ -92,13 +101,7 @@ def validate(pr):
             (node["requestedReviewer"] or {}).get("login", "").lower() in COPILOT_LOGINS
             for node in requests["nodes"]
         )
-        reviewed = any(
-            (node["author"] or {}).get("login", "").lower() in COPILOT_LOGINS
-            and node["state"] in {"APPROVED", "CHANGES_REQUESTED", "COMMENTED"}
-            and node["commit"] and node["commit"]["oid"] == pr["headRefOid"]
-            for node in reviews["nodes"]
-        )
-        if not (requested or reviewed):
+        if not (requested or current_copilot_review(pr)):
             raise ValueError("ready PR needs an accepted Copilot request or current-head review")
     return issue
 
@@ -136,6 +139,8 @@ def reconcile(number, *, close=False, accepted_head=None, accepted_base=None,
     if (pr["state"] != "MERGED" or pr["isDraft"] or not pr["mergedAt"] or not merge
             or not pr["mergedBy"] or pr["mergedBy"]["__typename"] != "User"):
         raise ValueError("closure requires a verified human-merged, non-draft PR")
+    if not current_copilot_review(pr):
+        raise ValueError("closure requires a submitted non-dismissed current-head Copilot review")
     parents = merge["parents"]
     if (parents["totalCount"] not in {1, 2}
             or len(parents["nodes"]) != parents["totalCount"]
