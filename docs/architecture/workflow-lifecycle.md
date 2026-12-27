@@ -5,6 +5,14 @@ specified by the [v1 lifecycle contract](../requirements/workflow-lifecycle.md).
 This feature is proposed, not implemented by the documentation story #164.
 The existing live service continues receipt/classification with execution disabled.
 
+Lifecycle ports and repository bundle identities do not depend on an OS, CPU
+architecture, container runtime or host filesystem layout. Java, Spring and
+Flowable are control-plane implementation choices, not consumer prerequisites.
+Host-specific runtime requirements remain in the
+[operator hosting guide](../user-guide/control-plane-hosting.md). Future performer
+platform constraints belong to execution capability contracts, not lifecycle
+ownership or activation semantics.
+
 ## Core and adapters
 
 | Boundary | Responsibility |

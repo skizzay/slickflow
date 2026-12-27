@@ -8,6 +8,21 @@ The [v1 requirements](../requirements/workflow-lifecycle.md) are the proposed
 normative contract; [architecture](../architecture/workflow-lifecycle.md) describes
 the implementation boundaries. Existing webhook receipt alone starts no workflow.
 
+## Platform-independent use
+
+Your project uses the lifecycle HTTP API and its own committed workflow bundle.
+It does not need the control plane's operating system, CPU architecture, Java
+runtime, Docker installation or host access. The workflow directory and resource
+paths are repository-relative identifiers with `/` separators, not directories
+to mount on a SlickFlow host. Preserve the committed bytes when preparing source;
+local line-ending conversions must not change the registered content.
+
+Project-specific execution tools and platform needs belong to activity capability
+contracts when execution is introduced in #130. They do not restrict which
+platform can author or manage a workflow. Operators maintain the service using
+the separate [hosting guide](control-plane-hosting.md); its host prerequisites
+are not consumer prerequisites.
+
 ## Prerequisites and responsibilities
 
 A platform operator enrolls the repository/integration identity, trusted definition

@@ -1,5 +1,12 @@
 # Private control-plane hosting
 
+This operator guide owns the deployment-specific host OS/kernel, CPU architecture,
+container runtime, filesystem/secret permissions and service-management
+requirements. The Pi/database-server recipe below describes the current hosting
+target; it is not a requirement for projects consuming SlickFlow. The proposed
+[lifecycle contract](../requirements/workflow-lifecycle.md#portability-boundary)
+and [consumer journey](project-workflows.md) remain platform-independent.
+
 The current v0.1.0 service has [live acceptance evidence](../research/control-plane-live-acceptance-140.md):
 verified main-built image/source, healthy empty workflow registry, controlled
 restart and authenticated public webhook receipt/classification. Execution stays

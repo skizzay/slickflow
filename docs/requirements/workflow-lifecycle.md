@@ -7,6 +7,24 @@ The deployed v0.1.0 service currently provides receipt/classification only.
 The [consumer journey](../user-guide/project-workflows.md) is planning guidance,
 not an executable setup guide. #129 must be accepted and closed before #130 work.
 
+## Portability boundary
+
+Lifecycle behavior is independent of the control-plane host operating system and
+CPU architecture. Consumers use the authenticated HTTP contract and repository
+source; registration and activation require no particular client OS, shell, JVM,
+Docker installation or access to the control-plane filesystem. Repository bundle
+paths use `/` as their canonical separator for validation and digest calculation;
+they are repository-relative identifiers, not host mount paths. Clients must
+preserve committed bytes rather than applying local line-ending conversions.
+
+A project's future activity performers may need project-specific tools or a
+particular execution platform. Those requirements belong to the activity's
+capability contract, not lifecycle enrollment, registration or activation. #129
+does not provision performers. Control-plane packaging, supported host platforms,
+container/kernel requirements and operational setup belong in the
+[deployment/operator guide](../user-guide/control-plane-hosting.md), not this
+consumer contract.
+
 ## Ownership and authority
 
 A configured integration and immutable external repository ID identify a
