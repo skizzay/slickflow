@@ -6,7 +6,8 @@ Tracks [#182](https://github.com/skizzay/slickflow/issues/182), dependent on mer
 The `agent-service` Maven module provides internal session storage and a health
 endpoint. Model loading, remote session APIs, dispatch, inference, resume and tools
 remain unimplemented. This foundation does not authorize hosting or live migrations.
-See the [architecture](../architecture/durable-agent.md) and
+See the [architecture](../architecture/durable-agent.md), its
+[session/run state charts and transition events](../architecture/durable-agent.md#session-and-run-state-charts), and
 [operating gates](../requirements/agent-operating-contract.md).
 
 ## Isolated verification

@@ -239,6 +239,155 @@ Next action is separate: request inference, dispatch tool, await result or final
 Budgets bound steps, tokens, wall time, tool duration and remediation/retry count;
 persist consumption so restart cannot reset limits.
 
+### Session and run state charts
+
+The agent service owns these lifecycles and session recovery. SlickFlow is one
+client: it selects the agent, submits work and retains session/run references.
+Its workflow recovery observes or resumes the existing agent run through the
+agent API; it does not rebuild conversation state or create a replacement run
+merely because a connection was lost. Other authorized clients use the same
+contract without a SlickFlow runtime dependency.
+
+These are non-executable architecture models. **#182 implements session creation,
+queued submission and atomic storage checkpoints only.** Its checkpoint port
+rejects stale versions and terminal source runs, but does not enforce the full
+transition graph below. Dispatch, control commands and recovery remain proposed
+under #184–#186/#190–#191. Archive management is also proposed; no archive command
+or endpoint exists in the foundation.
+
+Arrow labels name the triggering command or observed event and, after a slash,
+the committed outcome where useful. Labels are conceptual event descriptions,
+not a new wire-event enumeration. `USER_INPUT` is the concrete event type already
+written by submission. Other checkpoint event types are currently supplied by
+the trusted internal caller; later stories must define their versioned vocabulary.
+Rejected commands append no event or state change. An exact command replay returns
+its existing receipt without repeating a transition.
+
+#### Session lifecycle
+
+A session remains OPEN while its runs are queued, executing, paused or terminal.
+Run completion does not close the session; another turn may start after its prior
+run is terminal. The proposed archive operation requires no nonterminal run or
+unresolved execution/effect. It preserves readable history and never implicitly
+cancels work. Reopening archived sessions and deleting history are outside this
+initial contract.
+
+```mermaid
+stateDiagram-v2
+    [*] --> OPEN: create accepted / session row committed
+    OPEN --> OPEN: turn accepted / USER_INPUT and QUEUED run committed
+    OPEN --> OPEN: read, reconnect or restart / retain session identity
+    OPEN --> ARCHIVED: archive accepted when idle / archive checkpoint committed
+    ARCHIVED --> ARCHIVED: history read or reconnect / retain archived state
+    note right of OPEN
+        Creation and queued submission are implemented storage operations.
+        A live run blocks another turn in the same session.
+    end note
+    note right of ARCHIVED
+        Proposed archive management.
+        History remains durable; no execution starts here.
+    end note
+```
+
+Creation currently inserts a session row without consuming an event sequence or
+emitting a session-created event. The archive checkpoint in the chart is proposed,
+not an event emitted by #182. Client disconnect changes neither session state nor
+run state. A service restart preserves the session row; recovery of interrupted
+active runs follows the separate reconciliation chart below.
+
+#### Run lifecycle: normal progress and safe pause
+
+QUEUED means durable accepted work, not permission to execute. A dispatcher must
+atomically acquire service-wide admission, a lease and a fresh fence before the
+RUNNING transition. Step results update the checkpoint/next action while remaining
+RUNNING; inference and tool execution are not separate run statuses. A safe pause
+or approval wait releases admission only after verified quiescence. Resuming the
+same run returns it to QUEUED for revalidation and fresh admission, preserving its
+identity, history, pinned configuration and consumed budgets.
+
+```mermaid
+stateDiagram-v2
+    [*] --> QUEUED: submission committed / USER_INPUT
+    QUEUED --> RUNNING: admission and execution claim committed
+    QUEUED --> PAUSED: pause accepted before execution / safe pause committed
+    QUEUED --> FAILED: permanent admission or configuration failure committed
+    RUNNING --> RUNNING: validated inference or tool result / checkpoint committed
+    RUNNING --> PAUSING: pause accepted / pause intent committed
+    PAUSING --> PAUSED: in-flight work settled / safe pause committed
+    PAUSING --> SUCCEEDED: final result wins at safe boundary / completion committed
+    RUNNING --> WAITING_APPROVAL: approval required at safe boundary / wait committed
+    PAUSED --> QUEUED: resume authorized / continuation queued
+    WAITING_APPROVAL --> QUEUED: required approval verified and resume authorized
+    RUNNING --> SUCCEEDED: final result and quiescence verified / completion committed
+    RUNNING --> FAILED: unrecoverable failure and quiescence verified / failure committed
+    note right of RUNNING
+        Service-wide admission, live lease, fence and version guard writes.
+        External calls occur outside the checkpoint transaction.
+    end note
+    note right of WAITING_APPROVAL
+        Waiting creates no approval authority.
+        Resume rechecks current policy, workspace and assignment validity.
+    end note
+```
+
+SUCCEEDED, FAILED and CANCELLED are terminal. They have no resume or retry edge;
+a new authorized turn creates a new run. The diagram shows target runtime policy,
+not scheduling that is enabled in #182. Cancellation and interruption paths are
+shown separately to keep the normal progression readable; both views describe
+the same persisted run, not two state machines.
+
+#### Run lifecycle: cancellation and interrupted execution
+
+A lease timeout or process crash is a reason to reconcile, not evidence that an
+executor stopped. Recovery retains the service-wide slot while execution or its
+effects remain active or uncertain. A safe continuation can be queued only after
+establishing old-executor quiescence, recovering results or authorizing a safe
+retry, and committing the corresponding checkpoint. The next claim must acquire
+fresh admission/lease/fence. A pending pause or cancellation intent survives
+reconciliation and determines the safe destination.
+
+```mermaid
+stateDiagram-v2
+    QUEUED --> CANCELLED: cancellation accepted / no execution or cleanup outstanding
+    RUNNING --> CANCELLING: cancel accepted / cancellation intent committed
+    PAUSING --> CANCELLING: cancel accepted / supersede pending pause
+    PAUSED --> CANCELLING: cancel accepted / verify required cleanup
+    WAITING_APPROVAL --> CANCELLING: cancel accepted / verify required cleanup
+    CANCELLING --> CANCELLED: stop and cleanup verified / cancellation committed
+    RUNNING --> RECONCILING: lease expired, restart or uncertain outcome observed
+    PAUSING --> RECONCILING: interrupted pause or uncertain in-flight outcome
+    CANCELLING --> RECONCILING: interrupted stop or uncertain cleanup
+    RECONCILING --> RECONCILING: outcome unknown / retain admission and escalate
+    RECONCILING --> RECONCILING: cancel accepted / retain pending cancellation intent
+    RECONCILING --> QUEUED: safe continuation verified / recovery checkpoint committed
+    RECONCILING --> PAUSED: pause intent satisfied and quiescence verified
+    RECONCILING --> CANCELLED: cancellation intent satisfied and cleanup verified
+    RECONCILING --> SUCCEEDED: final result recovered and quiescence verified
+    RECONCILING --> FAILED: unrecoverable failure and quiescence verified
+    note right of RECONCILING
+        Never blindly replay an ambiguous external effect.
+        Lease expiry alone does not release capacity or permit replacement execution.
+    end note
+```
+
+The recovery arrows describe transitions committed after storage becomes available;
+a crash or lost connection cannot itself append an event. A cancel racing with an
+already committed terminal result returns that result without changing it.
+CANCELLING acknowledges intent; only CANCELLED confirms verified cleanup. Normal
+step completion during a pending pause may finish the run at the safe boundary;
+a failure or ambiguous outcome must settle through reconciliation before choosing
+a terminal destination.
+
+| Trigger or event | Durable effect and implementation status |
+|---|---|
+| Session creation accepted | #182 inserts OPEN metadata; no session-created event is currently emitted. |
+| Turn submission committed | #182 inserts `USER_INPUT`, QUEUED run, pinned profile/input identity, receipt and outbox atomically. |
+| Internal checkpoint committed | #182 atomically appends the caller-supplied event, advances checkpoint/version and adds outbox; full execution-transition guards are deferred. |
+| Pause, resume, cancel or archive command accepted | Proposed durable intent/receipt and guarded transition; acceptance does not claim external execution has stopped. |
+| Inference/tool progress or terminal result verified | Proposed validated result/evidence and checkpoint; apply budget, lease/fence/version and admission guards. |
+| Restart, lease expiry or uncertain external outcome observed | Proposed reconciliation from committed state; retain capacity for uncertain execution/effects and reconcile before replacement. |
+| Read, reconnect or exact command replay | Preserve state and history; replay returns the stored receipt and appends no duplicate event. |
+
 The accepted initial capacity is one active run across all sessions and instances
 of the agent service. Story #185 must implement atomic admission by locking the
 singleton persisted admission record, checking its current owner and committing
