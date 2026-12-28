@@ -26,7 +26,14 @@ section, not just a prose reference. Creating a PR may replace its issue-linked
 branch entry with a PR entry; verify the implementation head and target afterward.
 If retroactive branch linking is unavailable, use the native PR association and
 report that fallback. Request Copilot review when marking ready and verify the
-request; retain required human review and merge approval.
+request or report unavailability. Copilot is non-blocking under the owner's
+explicit instruction; retain required human review and exact-head/base merge approval.
+
+The [reusable delivery adapter](../user-guide/story-delivery.md), invoked with
+SlickFlow's explicit project arguments, supports its story-to-epic PRs by matching
+the story's native parent to its target.
+This plan still fixes #178's story PRs to `epic/178`; generic tooling does not
+change its scope, dependencies or approval gates or activate other Epics.
 
 ## Order and dependencies
 
@@ -107,16 +114,24 @@ flowchart TD
 
 GitHub closing keywords are not sufficient for PRs targeting a nondefault branch.
 See [GitHub's linking rules](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue).
-#181 delivers narrowly scoped linkage/base validation and merge reconciliation;
-it does not enable automatic merging. Its bootstrap closure must be performed
-explicitly after verifying its own PR merged and acceptance was delivered.
+#181 provides [advisory CI, mandatory trusted-operator validation and explicit delivery reconciliation](../user-guide/story-delivery.md).
+The owner selected advisory CI on 2026-12-27. Before every merge and closure,
+operators select frozen, independently reviewed epic code; candidate scripts, tests
+and workflow checks cannot authorize their own delivery. Pre-merge validation
+matches exact expected head/base pins. Closure matches accepted delivery pins and
+closes only the verified merged child. The guide defines the first source-installation
+bootstrap: explicit exact-head/base human review and trusted GitHub readback before
+#181 merge, then closure from the newly reviewed epic code. No default-branch
+bootstrap or branch-flow exception is authorized.
 
 For every story, verify the actual merged PR, `epic/178` base, expected head,
 native Development link and completed acceptance, then close that child issue as
 completed while retaining its merged PR association. Retry closure idempotently.
-Until the handler is implemented and active, perform this verification and closure
-explicitly. Never close from a draft/open/closed-unmerged PR or close the parent
-Epic because a child merged. No PRs have merged as part of this planning change.
+The delivered path is an explicit operator command with acceptance attestation,
+not a privileged automatic workflow. Never close from a draft/open/closed-unmerged
+PR or close the parent Epic because a child merged. The workflow is read-only and
+advisory; it does not install branch protection or provide an independent gate.
+The mandatory operator step cannot be replaced by a green candidate check.
 
 The parent #178 closes only after all accepted outcomes and dependencies are
 verified and its final epic PR merges with human approval. The existing draft

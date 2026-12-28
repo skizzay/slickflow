@@ -2,6 +2,8 @@
 
 Instructions for people setting up and using SlickFlow belong here.
 
+- [Project-configured GitHub delivery](story-delivery.md) — reusable adapter arguments, SlickFlow's explicit repository/branch profile, advisory CI, frozen reviewed-source checks and human-approved reconciliation (#181).
+
 Planned topics: installation, connecting a repository, approving work, following execution and reviewing results. Further setup instructions will be added as those capabilities become available.
 
 - [Local control-plane bootstrap](local-control-plane.md) — migrate the database, start with an empty registry (#134), and check the local health endpoint. Includes prerequisites for optional legacy execution and configured signed-event dispatch.
