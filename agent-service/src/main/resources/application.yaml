@@ -1,0 +1,30 @@
+spring:
+  application:
+    name: slickflow-agent
+  flyway:
+    enabled: false
+  main:
+    banner-mode: "off"
+slickflow:
+  agent:
+    database:
+      url: ${SLICKFLOW_AGENT_DB_URL}
+      username: ${SLICKFLOW_AGENT_DB_USER}
+      password: ${SLICKFLOW_AGENT_DB_PASSWORD}
+      maximum-pool-size: 4
+server:
+  address: 127.0.0.1
+  port: 8081
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: false
+  health:
+    diskspace:
+      enabled: false

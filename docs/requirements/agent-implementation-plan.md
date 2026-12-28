@@ -35,6 +35,15 @@ the story's native parent to its target.
 This plan still fixes #178's story PRs to `epic/178`; generic tooling does not
 change its scope, dependencies or approval gates or activate other Epics.
 
+## Current integration status
+
+#180 delivered through PR #195 and #181 through PR #196, both merged into
+`epic/178`. #182 implements the independent service/storage foundation from reviewed
+epic commit `441ad4c226c3b224cbc406f92d66d58ef607b32f`; its dependents remain blocked
+until its PR merges. The [foundation guide](../user-guide/agent-persistence.md)
+describes its present limits. All subsequent capabilities and final Epic
+integration still require their own delivery and review.
+
 ## Order and dependencies
 
 The table is a deterministic recommended implementation order. A story is eligible

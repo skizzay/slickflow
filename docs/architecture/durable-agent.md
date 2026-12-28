@@ -1,12 +1,13 @@
-# Durable remote agent (proposed)
+# Durable remote agent
 
 Tracks [Epic #178](https://github.com/skizzay/slickflow/issues/178).
-**Owner authorized story breakdown on 2026-12-27; implementation remains proposed.**
+**Owner authorized story breakdown on 2026-12-27. #182 implements the storage foundation; remote execution remains proposed.**
 See the [implementation order and dependencies](../requirements/agent-implementation-plan.md).
 The [operating contract](../requirements/agent-operating-contract.md) records
 confirmed requirements, accepted development defaults and unresolved owner inputs.
-This guide specifies a proposed architecture, not existing endpoints, tables,
-deployment instructions or evidence of recovery. The Epic owns acceptance and
+The storage implementation described below exists in the `agent-service` module.
+The remaining runtime, API and recovery contracts are proposed, not deployment
+instructions or evidence of integrated recovery. The Epic owns acceptance and
 scope decisions. [Story delivery tooling](../user-guide/story-delivery.md)
 uses advisory CI and mandatory operator validation from frozen reviewed epic code
 to check native PR links and explicitly reconcile accepted merged child delivery;
@@ -59,11 +60,12 @@ Do not reuse its runtime credentials. No cross-schema foreign keys or writes int
 SlickFlow/Flowable internals: workflow/job references are opaque correlation IDs.
 See [existing persistence ownership](control-plane-persistence.md).
 
-Migration ownership, schema naming compatibility with operational inventory,
-grants and shared capacity require review before implementation. This planning
-change neither introduces a migration nor repairs/replays an existing Flyway V1.
-Implementation must honor the repository's schema lifecycle policy and the
-actual released baseline rather than assume development migration rules apply.
+The #182 foundation has its own explicit migration entry point and agent V1;
+runtime startup validates existing history and privileges without migration.
+The released control-plane V1 and Flowable history are not replayed or repaired.
+Before the first agent release, agent V1 evolves directly on disposable databases.
+Production schema ownership, grants, shared capacity and hosting remain gated;
+see the [foundation user guide](../user-guide/agent-persistence.md).
 
 The following is a logical schema specification, not executable SQL. Entity IDs
 are UUIDs, timestamps are timezone-aware, and sequences/versions/fences are
@@ -121,6 +123,46 @@ hold a transaction or row lock during inference, remote calls or tool execution.
 The database is authoritative; notifications are only wake-up hints. Event and
 artifact retention must preserve live checkpoint/context dependencies. Shared
 database capacity and availability are an explicit tradeoff, not workload isolation.
+
+## Implemented storage foundation (#182)
+
+`agent-service` is an independent Spring Boot module with no control-plane or
+Flowable dependency. `session.domain` and `session.application` are framework-free;
+`AgentSessions` is the trusted internal input port, `AgentStore` and
+`TransactionBoundary` are outbound ports, and `session.adapter.out.persistence`
+provides JDBC/JSON and imperative transactions. `config` wires the implementations,
+bounded pool, migration validation and health-only WebFlux security. Architecture
+tests enforce these dependency directions. Database health work uses Actuator's
+reactive adaptation of its blocking contributor. There are no session routes or
+background executors in this foundation.
+
+The physical tables installed by the independent agent migration are:
+
+| Physical table | Implemented invariant |
+|---|---|
+| `agent_session` | Immutable project/owner identity, OPEN/ARCHIVED state, version and next sequence |
+| `model_profile_revision` | Unique key/revision; immutable bounded nonsecret configuration and digest |
+| `agent_run` | Pinned profile/input identity, same-session event references, one nonterminal run per session, checkpoint/version |
+| `session_event` | Immutable session/sequence key, same-session run ownership, versioned JSONB string-map payload |
+| `run_step` | Unique run/ordinal/attempt with immutable identity; execution deferred |
+| `command_receipt` | Immutable caller/project/operation/key, digest and committed resource identity |
+| `outbox` | Same-session event/run reference and immutable notification identity/payload; publication deferred |
+
+The session row lock allocates sequences for both submission and checkpoints.
+Submission atomically inserts a QUEUED run, USER_INPUT event, replay receipt and
+outbox entry. Checkpoints require the current run version and a nonterminal state,
+then atomically append an event, advance the run and add an outbox entry.
+Rollback restores the sequence counter too. These storage operations do not
+implement authenticated user commands, inference transitions or permission to
+execute. Composite foreign keys and restricted grants enforce ownership and
+immutability even across restarts. No database lock spans an external call.
+
+The step table is only a persistence foundation. Dispatch admission, leases,
+fencing, persisted execution budgets, instruction/tool-policy pins, artifacts,
+context snapshots and tool calls remain with their respective later stories.
+In particular the per-session unique index does not enforce the accepted global
+one-active-run limit; no dispatcher is enabled until #185 provides admission.
+See the [isolated verification and operating limits](../user-guide/agent-persistence.md).
 
 ## Model registry and inference
 

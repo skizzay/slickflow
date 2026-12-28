@@ -2,6 +2,8 @@
 
 Instructions for people setting up and using SlickFlow belong here.
 
+- [Agent persistence foundation](agent-persistence.md) — isolated verification, independent agent schema and roles, atomic internal session storage and health-only startup (#182). Remote agent APIs and execution remain unimplemented.
+
 - [Project-configured GitHub delivery](story-delivery.md) — reusable adapter arguments, SlickFlow's explicit repository/branch profile, advisory CI, frozen reviewed-source checks and human-approved reconciliation (#181).
 
 Planned topics: installation, connecting a repository, approving work, following execution and reviewing results. Further setup instructions will be added as those capabilities become available.

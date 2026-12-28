@@ -18,7 +18,8 @@ execution activation or merge.
 has owner-authorized child stories #180–#194. The
 [implementation plan](agent-implementation-plan.md) lists their order, dependencies,
 epic/story branch flow, native Development links and merge-driven closure policy.
-Its [architecture](../architecture/durable-agent.md) remains proposed until delivery.
+Its [architecture](../architecture/durable-agent.md) distinguishes the #182 storage
+foundation from the proposed remote execution runtime.
 Operating decisions are tracked in #180's [operating contract](agent-operating-contract.md);
 development defaults are accepted, and no production operation or final merge
 is authorized. Ordering relative to #129/#130 is unchanged: independent agent work
