@@ -24,7 +24,7 @@ public record ModelProfile(UUID id, String key, long revision, String endpointAl
             require(adapterSha256 != null && adapterSha256.size() <= 8);
             adapterSha256 = List.copyOf(adapterSha256);
             adapterSha256.forEach(ModelProfile::digest);
-            require("openai-chat-v1".equals(toolAdapterVersion));
+            text(toolAdapterVersion, 128);
         }
     }
     public record Limits(int contextTokens, int maxOutputTokens, int maxRequestBytes, int maxResponseBytes,

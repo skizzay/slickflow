@@ -49,7 +49,6 @@ class TrustedYamlRegistryTest {
                 valid.replace("toolCalling: false", "toolCalling: \"false\""),
                 valid.replace("secretReference: \"\"", "secretReference: literal-not-an-env-reference"),
                 valid.replace("endpointAlias: fixture", "endpointAlias: https://caller.example"),
-                valid.replace("openai-chat-v1", "unsupported-adapter"),
                 valid.replace("      servedModel: fixture-model", "      servedModel: fixture-model\n      modelPath: /fixture/untrusted"),
                 "endpoints: &endpoints {fixture: https://127.0.0.1}\nprofiles: *endpoints\ndeployments: []\n",
                 "!!java.util.HashMap {}",

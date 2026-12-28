@@ -35,6 +35,7 @@ public class ModelConfiguration {
 
         @Bean
         Models models(TrustedYamlRegistry registry, JdbcTemplate jdbc, PlatformTransactionManager transactions) {
+            registry.profiles().forEach(HttpInferenceGateway::requireSupported);
             var gateway = new HttpInferenceGateway(registry.endpoints(), registry, new EnvironmentSecrets(System::getenv));
             return new ModelService(registry, new JdbcProfileStore(jdbc, transactions), registry, gateway);
         }

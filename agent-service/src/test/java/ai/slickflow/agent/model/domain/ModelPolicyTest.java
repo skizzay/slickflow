@@ -65,4 +65,20 @@ class ModelPolicyTest {
         assertThat(executionFailure).isInstanceOf(ModelFailure.class);
         assertThat(((ModelFailure) executionFailure).code()).isEqualTo(Code.UNQUALIFIED);
     }
+    @Test
+    void profileCoreRetainsAnOpaqueProtocolBindingWithoutChoosingAnInferenceAdapter() {
+        // Arrange
+        var known = ModelFixtures.profile();
+        var identity = known.identity();
+        var binding = new ModelProfile.Identity(identity.servedModel(), identity.ggufSha256(), identity.quantization(),
+                identity.adapterSha256(), identity.llamaBuild(), identity.chatTemplateSha256(), "another-contract-v1");
+
+        // Act
+        var profile = new ModelProfile(known.id(), known.key(), known.revision(), known.endpointAlias(), binding,
+                known.limits(), known.generation(), known.capabilities(), known.secretReference());
+
+        // Assert
+        assertThat(profile.identity().toolAdapterVersion()).isEqualTo("another-contract-v1");
+        assertThat(profile.fingerprint()).isNotEqualTo(known.fingerprint());
+    }
 }

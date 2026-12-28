@@ -477,6 +477,25 @@ class HttpInferenceGatewayTest {
         assertThat(requests.get()).isZero();
     }
 
+    @Test
+    void unsupportedProtocolBindingFailsBeforeManifestSecretsOrNetworkAccess() {
+        // Arrange
+        var known = profile(false, false, limits(8192, 8192, 1, 5000), "");
+        var identity = known.identity();
+        var other = new Identity(identity.servedModel(), identity.ggufSha256(), identity.quantization(),
+                identity.adapterSha256(), identity.llamaBuild(), identity.chatTemplateSha256(), "another-contract-v1");
+        var profile = new ModelProfile(known.id(), known.key(), known.revision(), known.endpointAlias(), other,
+                known.limits(), known.generation(), known.capabilities(), "");
+
+        // Act
+        var failure = catchThrowable(() -> gateway().complete(profile, request(false)));
+
+        // Assert
+        assertCode(failure, Code.INCOMPATIBLE);
+        assertThat(requests.get()).isZero();
+        verifyNoInteractions(manifests, secrets);
+    }
+
     private HttpInferenceGateway gateway() {
         return new HttpInferenceGateway(Map.of("fixture", endpoint), manifests, secrets);
     }

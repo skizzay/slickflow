@@ -550,7 +550,7 @@ Excluded initially: new identity infrastructure, arbitrary client inference
 endpoints, automatic model selection/fallback, model training, router/cache
 infrastructure, token streaming, conversation forks, multi-agent delegation,
 exactly-once external effects, autonomous merges/deployments and full issue-to-PR
-automation. No production database mutation belongs to this planning change.
+automation. Production database changes and deployment require separate owner authorization.
 
 ## Owner decisions and implementation verification
 

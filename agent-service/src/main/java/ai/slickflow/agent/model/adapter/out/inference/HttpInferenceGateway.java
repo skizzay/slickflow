@@ -69,6 +69,12 @@ public final class HttpInferenceGateway implements InferenceGateway {
         json = new JsonMapper(factory);
     }
 
+    /** Concrete protocol compatibility belongs to this adapter, not the agent core. */
+    public static void requireSupported(ModelProfile profile) {
+        if (profile == null || !"openai-chat-v1".equals(profile.identity().toolAdapterVersion()))
+            throw failure(Code.INCOMPATIBLE);
+    }
+
     @Override
     public Completion complete(ModelProfile profile, Request request) {
         if (profile == null || request == null) throw failure(Code.INVALID_REQUEST);
@@ -170,6 +176,7 @@ public final class HttpInferenceGateway implements InferenceGateway {
     }
 
     private URI endpoint(ModelProfile profile, boolean requireApproval) {
+        requireSupported(profile);
         try {
             var route = routes.get(profile.endpointAlias());
             if (route == null) throw failure(Code.NOT_FOUND);

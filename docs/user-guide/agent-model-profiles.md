@@ -46,8 +46,10 @@ The registry has exactly three sections:
 | `deployments` | Profile-specific trusted attestations binding profile fingerprint, endpoint fingerprint, exact deployment identity, capabilities, approval and an evidence reference. Missing or unapproved records block inference. |
 
 Parsing rejects unknown/missing fields, duplicate YAML keys, collection aliases,
-unsafe tags, malformed types, duplicate profile identities/revisions, unsupported
-adapter versions and oversized/deep input. Import is an atomic batch: an identical
+unsafe tags, malformed types, duplicate profile identities/revisions, malformed
+version fields and oversized/deep input. The concrete llama.cpp adapter rejects
+unsupported protocol-binding versions before activation/import or inference; the
+framework-free agent core does not select a backend from that string. Import is an atomic batch: an identical
 reimport is idempotent; changing an existing UUID or key/revision conflicts and
 rolls back the batch. Historical rows remain readable and cannot be updated by
 the runtime role. A legacy foundation-only metadata row is not silently promoted
@@ -100,6 +102,11 @@ llama.cpp/model qualification. Live qualification is **not executed** because th
 owner-selected model/hardware/build/template and hosting inputs remain unresolved.
 
 ## Bounded provider contract
+
+The agent uses the framework-free `InferenceGateway` port; this story wires only
+its llama.cpp HTTP implementation. Profile identity fields describe the initial
+llama.cpp binding. Future backends require explicitly qualified, versioned bindings
+and must not reinterpret those artifact/model identities as portable identifiers.
 
 The HTTP adapter uses the selected administrator origin and fixed chat-completion
 path. The upstream [llama.cpp server documentation](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)
