@@ -57,6 +57,30 @@ not a moving branch head or an arbitrary upload URL. The retained version record
 both provenance (where the definition came from) and a digest (the exact bytes).
 Editing or registering a new definition leaves older versions unchanged.
 
+## Choosing a development performer
+
+Your workflow describes the development task, project-specific steps and expected
+results. Agent implementation, inference engine and model/profile are separate
+selections resolved through trusted configuration. The agent carries out the task
+and bounded tool loop; an inference adapter handles the chosen engine's model
+requests. Compatible replacements use the same activity contract, without adding
+product-specific commands or API formats to your workflow.
+
+Where your activity's typed input permits selection, declare the authorized
+agent/inference/model profile requirements in the committed contract. Different
+combinations have different capabilities; an unsupported combination must report
+that limitation rather than silently choose another. A selection does not provide
+an arbitrary endpoint, executable or access permission.
+
+Registration checks the supported declaration without launching an agent or
+requiring an inference service. Actual binding, compatibility checks and run/result
+handling belong to execution. Existing instances retain their versioned contract,
+and active agent runs retain their resolved bindings when configuration changes.
+Your project does not install a development application or receive provider keys
+merely to register its workflow. Trusted tools handle later authorized repository
+publication; human review and merge approval remain required.
+See the [shared performer and tool boundary](../architecture/workflow-boundaries.md#reusable-performers-and-model-selection).
+
 ## Access and responsibilities
 
 The operator enrolls the repository, trusted definition ref and repository-scoped

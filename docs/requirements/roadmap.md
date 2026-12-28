@@ -158,3 +158,23 @@ The [2026-11-26 consolidation record](../research/roadmap-reset-2026-11-26.md)
 preserves the retired issue map and earlier roadmap. Closed superseded issues are
 not completed-feature evidence. Existing architecture/contract documents describe
 implemented capabilities or longer-term proposed design, not extra active Epics.
+
+## Reusable development performers and agent implementation
+
+The [shared performer boundary](../architecture/workflow-boundaries.md#reusable-performers-and-model-selection)
+separates project-owned work, independently swappable agent implementations and
+inference backends, authorized model/profile choice and trusted publication tools.
+#178 supplies a durable agent implementation and recovery contract; its initial
+backend is an implementation choice, not a restriction in the shared workflow
+contract. #129 validates/retains static declarations without an agent or inference
+service being online. #130 owns authorized
+invocation, pinned-instance correlation and results after #129 is fully accepted
+and closed. #178's independent service work can proceed, while its #193 workflow
+bridge depends on accepted #129/#130 delivery and its existing agent prerequisites.
+The agent service's run budget does not limit a workflow definition to one instance.
+
+#175 and unmerged PR #177 are superseded by these existing contracts; no new
+stories or delivery prerequisites are introduced. GitHub App/OpenBao setup and
+prototype authentication evidence do not establish completed runtime invocation
+or trusted publishing integration. No new deployment, tool grant, automatic
+model fallback or autonomous merge is authorized.

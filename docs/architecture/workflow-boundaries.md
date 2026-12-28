@@ -60,6 +60,84 @@ opaque request ID; `BranchRef` belongs to a repository plus its branch name.
 A GitHub number alone is not a global identity. Do not parse provider meaning
 from an external ID or use display URLs as credentials or authority.
 
+## Reusable performers and model selection
+
+A development activity describes work to perform, not one particular agent
+product. The project owns its task, development instructions, toolchain steps and
+verification expectations. Trusted execution supplies the assigned repository and
+work context, tools and authority. The same development capability can serve
+multiple projects without installing a project-specific agent application or
+embedding a repository name, branch convention or credential path in its role.
+Human decisions and deterministic services remain valid activity performers too.
+
+Three implementation concerns are separate from the project's activity contract:
+
+| Concern | Responsibility | Replacement boundary |
+|---|---|---|
+| Agent implementation | Interpret the assigned task and perform the bounded planning/tool loop under the supplied instructions and tool policy. | An agent-invocation port adapts its protocol to the workflow's stable input, result and correlation contracts. |
+| Inference engine/backend | Execute model requests and return inference results through its supported protocol. | An inference port and backend adapters isolate engine endpoints, authentication and request/response formats from agent logic and workflow definitions. |
+| Model/profile | Identify an authorized model and its compatible settings/capabilities. | Trusted, versioned profiles describe supported bindings rather than relying on a model name or client-supplied endpoint. |
+
+Agent implementations and inference engines must be independently replaceable
+through these boundaries when they satisfy the declared contracts. Changing an
+agent must not require rewriting a project's workflow for that product's API;
+changing an inference backend must not require changing the workflow or embedding
+backend protocol logic in the shared development role. The inference port belongs
+to the agent implementation boundary, not to Flowable's sequencing logic.
+
+```mermaid
+flowchart LR
+    Project["Project-owned activity contract, task and instructions"] -.-> Dispatch["Proposed trusted activity dispatch"]
+    Policy["Authorized agent, inference and model profiles; tool policy"] -.-> Dispatch
+    Dispatch -.-> AgentPort["Agent invocation port"]
+    AgentPort <-.-> AgentAdapter["Selected agent implementation adapter"]
+    AgentAdapter <-.-> InferencePort["Inference port"]
+    InferencePort <-.-> EngineAdapter["Selected inference engine adapter"]
+    AgentPort -.-> Result["Correlated activity result and verification evidence"]
+    Result -.-> Flowable["Flowable verifies result and advances its pinned workflow"]
+```
+
+The diagram shows proposed interfaces, not deployed dispatch or inference.
+Trusted configuration resolves authorized agent/inference/model bindings and
+checks their compatibility, including required tool calling, structured output,
+context limits and activity input/result contracts. Swappability does not imply
+that every agent, engine and model combination is supported. An unavailable or
+incompatible requested binding reports an explicit limitation, without silently
+substituting an agent, engine or model. Callers cannot supply arbitrary inference
+URLs, executable paths or credentials through selection data.
+
+Compatible implementations can be rebound through reviewed configuration for
+future assignments without a per-project development application. An explicit
+workflow selection still has to be honored. Each workflow instance keeps its
+versioned declarations; each agent run records its resolved agent implementation,
+inference binding and concrete model/profile revision where available. Updating
+configuration or registering a new definition cannot silently switch an active
+run. Replacement adapters must satisfy shared contract checks; runtime execution
+and compatibility evidence belong to the execution implementations, not lifecycle
+registration acceptance.
+
+Registration validates the declared activity/schema and model-selection data
+statically. It does not instantiate an agent, contact inference, require a loaded model or
+provision an executor. Execution later resolves authorized capabilities and
+correlates results to the assigned instance/activity. Concurrent workflow instances
+remain independent even when a particular agent service's capacity budget
+serializes its runs; that budget is not a singleton-definition constraint.
+
+Publication is a separate trusted repository-tool capability. When an activity is
+authorized to propose changes, the adapter resolves the permitted repository and
+installation, obtains scoped short-lived credentials through its configured
+machine identity, and handles token expiry/revocation. Routine operations should
+not require a human to mint a new token each time. Initial machine enrollment and
+credential custody remain operating concerns. Private keys, bootstrap credentials
+and provider secrets do not belong in project instructions or model input.
+
+Neither model selection, session ownership nor a successful test grants GitHub
+write authority. Tool allowlists and current assignment authority must explicitly
+permit each effect. Initial read/edit/test capabilities do not imply publication
+permission. Publishing a commit/PR does not approve or merge it; human review and
+merge approval remain required. This boundary introduces no authoring service,
+agent installation, credential grant or automatic issue-processing loop.
+
 ## Event-driven process entry and continuation
 
 A configured ticket service emits the initial new-ticket event. After a change
