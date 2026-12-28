@@ -53,17 +53,22 @@ model. Model output is untrusted input, including tool names and arguments.
 
 ## Development role and runtime choice
 
-This service is one implementation of a reusable agent role, not a replacement
-name for Codex or a mandatory client application in every repository. A project
+This service implements a reusable agent role behind the agent-invocation
+boundary; projects do not depend on its implementation or install a dedicated
+client application. A project
 supplies its development objective, workflow steps and verification requirements;
 trusted invocation supplies workspace, correlation and authorized tools. Another
 project can use the same service with different instructions and scoped access.
 See the [shared performer boundary](workflow-boundaries.md#reusable-performers-and-model-selection).
 
-Model selection for this service means choosing an authorized configured profile,
-then retaining its immutable revision for the run. Codex's invocation model option
-is a different runtime mechanism; model identifiers are not automatically portable
-between them. Workflow adapters must report unsupported choices rather than
+The agent implementation and inference backend have independent adapter
+boundaries. The initial inference adapter targets llama.cpp as approved for this
+Epic; that implementation choice does not bind the workflow's development role
+to its protocol. A replacement inference adapter must be qualified against the
+same inference/capability contract. No additional backend is claimed implemented.
+Model selection for this service uses an authorized configured profile retained
+immutably per run. Other implementations may use different selection mechanisms;
+model identifiers are not automatically portable between them. Workflow adapters must report unsupported choices rather than
 silently substitute models or switch runtimes. Profile/run pinning complements
 workflow-instance version pinning; it does not replace it.
 

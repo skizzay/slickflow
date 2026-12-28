@@ -65,36 +65,54 @@ multiple projects without installing a project-specific agent application or
 embedding a repository name, branch convention or credential path in its role.
 Human decisions and deterministic services remain valid activity performers too.
 
-Agent runtime and model are separate choices. Codex is an existing development
-runtime used in manual sessions. A durable remote agent backed by llama.cpp is
-another planned runtime. Workflow invocation adapters for either remain proposed;
-a common role does not imply identical APIs or interchangeable model identifiers.
-Codex resolves a supported invocation model through its runtime; the durable
-service resolves an authorized administrator-configured model-profile revision.
-Callers cannot turn a model choice into an arbitrary inference URL or executable.
+Three implementation concerns are separate from the project's activity contract:
+
+| Concern | Responsibility | Replacement boundary |
+|---|---|---|
+| Agent implementation | Interpret the assigned task and perform the bounded planning/tool loop under the supplied instructions and tool policy. | An agent-invocation port adapts its protocol to the workflow's stable input, result and correlation contracts. |
+| Inference engine/backend | Execute model requests and return inference results through its supported protocol. | An inference port and backend adapters isolate engine endpoints, authentication and request/response formats from agent logic and workflow definitions. |
+| Model/profile | Identify an authorized model and its compatible settings/capabilities. | Trusted, versioned profiles describe supported bindings rather than relying on a model name or client-supplied endpoint. |
+
+Agent implementations and inference engines must be independently replaceable
+through these boundaries when they satisfy the declared contracts. Changing an
+agent must not require rewriting a project's workflow for that product's API;
+changing an inference backend must not require changing the workflow or embedding
+backend protocol logic in the shared development role. The inference port belongs
+to the agent implementation boundary, not to Flowable's sequencing logic.
 
 ```mermaid
 flowchart LR
-    Project["Project-owned workflow, task and development instructions"] -.-> Dispatch["Proposed trusted activity dispatch"]
-    Dispatch -.-> Codex["Codex runtime option"]
-    Dispatch -.-> Durable["Proposed durable llama.cpp agent runtime"]
-    Policy["Authorized runtime, model selection and tool policy"] -.-> Dispatch
-    Codex -.-> Result["Correlated result and verification evidence"]
-    Durable -.-> Result
+    Project["Project-owned activity contract, task and instructions"] -.-> Dispatch["Proposed trusted activity dispatch"]
+    Policy["Authorized agent, inference and model profiles; tool policy"] -.-> Dispatch
+    Dispatch -.-> AgentPort["Agent invocation port"]
+    AgentPort <-.-> AgentAdapter["Selected agent implementation adapter"]
+    AgentAdapter <-.-> InferencePort["Inference port"]
+    InferencePort <-.-> EngineAdapter["Selected inference engine adapter"]
+    AgentPort -.-> Result["Correlated activity result and verification evidence"]
     Result -.-> Flowable["Flowable verifies result and advances its pinned workflow"]
 ```
 
-The diagram shows future workflow integration, not deployed dispatch. The selected
-runtime must support the requested model/profile and activity data contract. An
-unsupported or unavailable choice reports an explicit limitation; there is no
-silent model substitution or automatic switch to a different agent runtime.
-The workflow retains its versioned declaration. At dispatch, execution records
-and pins the concrete model/profile revision where the runtime provides that
-identity. Updating a workflow or registry cannot silently change an existing
-instance's declaration or an in-progress agent run's resolved profile.
+The diagram shows proposed interfaces, not deployed dispatch or inference.
+Trusted configuration resolves authorized agent/inference/model bindings and
+checks their compatibility, including required tool calling, structured output,
+context limits and activity input/result contracts. Swappability does not imply
+that every agent, engine and model combination is supported. An unavailable or
+incompatible requested binding reports an explicit limitation, without silently
+substituting an agent, engine or model. Callers cannot supply arbitrary inference
+URLs, executable paths or credentials through selection data.
+
+Compatible implementations can be rebound through reviewed configuration for
+future assignments without a per-project development application. An explicit
+workflow selection still has to be honored. Each workflow instance keeps its
+versioned declarations; each agent run records its resolved agent implementation,
+inference binding and concrete model/profile revision where available. Updating
+configuration or registering a new definition cannot silently switch an active
+run. Replacement adapters must satisfy shared contract checks; runtime execution
+and compatibility evidence belong to the execution implementations, not lifecycle
+registration acceptance.
 
 Registration validates the declared activity/schema and model-selection data
-statically. It does not start Codex, contact inference, require a loaded model or
+statically. It does not instantiate an agent, contact inference, require a loaded model or
 provision an executor. Execution later resolves authorized capabilities and
 correlates results to the assigned instance/activity. Concurrent workflow instances
 remain independent even when a particular agent service's capacity budget
