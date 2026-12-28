@@ -67,4 +67,6 @@ Epic [#178](https://github.com/skizzay/slickflow/issues/178) has owner-authorize
 child stories; the [implementation plan](../requirements/agent-implementation-plan.md)
 records dependencies and branch/merge gates. The agent owns its bounded conversation/tool loop;
 Flowable retains workflow sequencing and existing approval/worker safeguards.
-This proposal adds no runtime capability or deployment authorization.
+The separate `agent-service` module implements only the #182 durable-storage and
+health foundation; model loading, remote user APIs and execution remain proposed.
+See the [foundation guide](../user-guide/agent-persistence.md). No deployment is authorized.

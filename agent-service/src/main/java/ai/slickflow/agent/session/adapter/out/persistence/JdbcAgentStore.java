@@ -1,0 +1,142 @@
+package ai.slickflow.agent.session.adapter.out.persistence;
+
+import ai.slickflow.agent.session.application.port.out.AgentStore;
+import ai.slickflow.agent.session.domain.AgentState.Checkpoint;
+import ai.slickflow.agent.session.domain.AgentState.Conflict;
+import ai.slickflow.agent.session.domain.AgentState.Event;
+import ai.slickflow.agent.session.domain.AgentState.Profile;
+import ai.slickflow.agent.session.domain.AgentState.Run;
+import ai.slickflow.agent.session.domain.AgentState.RunStatus;
+import ai.slickflow.agent.session.domain.AgentState.Session;
+import ai.slickflow.agent.session.domain.AgentState.StartRun;
+import ai.slickflow.agent.session.domain.AgentState.Submission;
+import ai.slickflow.agent.session.domain.AgentState.Unavailable;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
+
+/** No remote calls in these transactions. The session lock orders all event writers. */
+public final class JdbcAgentStore implements AgentStore {
+    private final JdbcTemplate jdbc;
+    private final JsonMapper json = new JsonMapper();
+    private static final TypeReference<Map<String, String>> BODY_TYPE = new TypeReference<>() {};
+
+    public JdbcAgentStore(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+
+    @Override public void create(Session session) {
+        transaction();
+        jdbc.update("insert into agent_session(id,project_id,owner_issuer,owner_subject,title,status) values (?,?,?,?,?,'OPEN')",
+                session.id(), session.projectId(), session.ownerIssuer(), session.ownerSubject(), session.title());
+    }
+    @Override public void install(Profile profile) {
+        transaction();
+        jdbc.update("insert into model_profile_revision(id,profile_key,revision,configuration,digest) values (?,?,?,?::jsonb,?)",
+                profile.id(), profile.key(), profile.revision(), encode(profile.configuration()), profile.digest());
+    }
+    @Override public Session session(UUID id) {
+        transaction();
+        return one(jdbc.query("select * from agent_session where id=?", this::sessionRow, id));
+    }
+    @Override public Run run(UUID sessionId, UUID runId) {
+        transaction();
+        return one(jdbc.query("select * from agent_run where session_id=? and id=?", this::runRow, sessionId, runId));
+    }
+    @Override public List<Event> events(UUID sessionId, long after, int limit) {
+        transaction();
+        return jdbc.query("select * from session_event where session_id=? and sequence>? order by sequence limit ?",
+                (rs, row) -> new Event(rs.getLong("sequence"), rs.getObject("run_id", UUID.class),
+                        rs.getString("type"), decode(rs.getString("payload"))), sessionId, after, limit);
+    }
+    @Override public Submission submit(StartRun command) {
+        transaction();
+        var session = lockSession(command.sessionId());
+        if (!session.projectId().equals(command.projectId()) || !session.ownerIssuer().equals(command.callerIssuer())
+                || !session.ownerSubject().equals(command.callerSubject())) throw new Conflict();
+        var receipts = jdbc.query("""
+                select request_digest,session_id,run_id from command_receipt
+                where caller_issuer=? and caller_subject=? and project_id=? and operation='START_RUN' and idempotency_key=?
+                """, (rs, row) -> new Receipt(rs.getString(1), rs.getObject(2, UUID.class), rs.getObject(3, UUID.class)),
+                command.callerIssuer(), command.callerSubject(), command.projectId(), command.idempotencyKey());
+        if (!receipts.isEmpty()) {
+            var receipt = receipts.getFirst();
+            if (!receipt.digest().equals(command.requestDigest()) || !receipt.sessionId().equals(command.sessionId()))
+                throw new Conflict();
+            var original = run(receipt.sessionId(), receipt.runId());
+            return new Submission(original.id(), original.inputEventSequence(), true);
+        }
+        if (!"OPEN".equals(session.status())) throw new Conflict();
+        long sequence = allocate(session);
+        jdbc.update("""
+                insert into agent_run(id,session_id,profile_revision_id,input_event_sequence,checkpoint_sequence,status,next_action)
+                values (?,?,?,?,?,'QUEUED','PREPARE_CONTEXT')
+                """, command.runId(), command.sessionId(), command.profileRevisionId(), sequence, sequence);
+        event(command.sessionId(), command.runId(), sequence, "USER_INPUT", command.input());
+        jdbc.update("""
+                insert into command_receipt(caller_issuer,caller_subject,project_id,operation,idempotency_key,request_digest,
+                session_id,run_id,response_status) values (?,?,?,'START_RUN',?,?,?,?,202)
+                """, command.callerIssuer(), command.callerSubject(), command.projectId(), command.idempotencyKey(),
+                command.requestDigest(), command.sessionId(), command.runId());
+        return new Submission(command.runId(), sequence, false);
+    }
+    @Override public Run checkpoint(Checkpoint command) {
+        transaction();
+        var session = lockSession(command.sessionId());
+        var current = one(jdbc.query("select * from agent_run where session_id=? and id=? for update",
+                this::runRow, command.sessionId(), command.runId()));
+        if (current.version() != command.expectedVersion() || current.status().terminal()) throw new Conflict();
+        long sequence = allocate(session);
+        event(command.sessionId(), command.runId(), sequence, command.eventType(), command.payload());
+        jdbc.update("""
+                update agent_run set checkpoint_sequence=?,status=?,next_action=?,version=version+1,updated_at=current_timestamp
+                where session_id=? and id=?
+                """, sequence, command.status().name(), command.nextAction(), command.sessionId(), command.runId());
+        return run(command.sessionId(), command.runId());
+    }
+    private Session lockSession(UUID id) {
+        return one(jdbc.query("select * from agent_session where id=? for update", this::sessionRow, id));
+    }
+    private long allocate(Session session) {
+        jdbc.update("""
+                update agent_session set next_event_sequence=next_event_sequence+1,version=version+1,updated_at=current_timestamp where id=?
+                """, session.id());
+        return session.nextEventSequence();
+    }
+    private void event(UUID sessionId, UUID runId, long sequence, String type, Map<String, String> payload) {
+        String body = encode(payload);
+        jdbc.update("insert into session_event(session_id,sequence,run_id,type,payload_schema_version,payload) values (?,?,?,?,1,?::jsonb)",
+                sessionId, sequence, runId, type, body);
+        jdbc.update("insert into outbox(id,session_id,run_id,event_sequence,event_type,payload,status) values (?,?,?,?,?,?::jsonb,'PENDING')",
+                UUID.randomUUID(), sessionId, runId, sequence, type, body);
+    }
+    private Session sessionRow(ResultSet rs, int row) throws SQLException {
+        return new Session(rs.getObject("id", UUID.class), rs.getObject("project_id", UUID.class),
+                rs.getString("owner_issuer"), rs.getString("owner_subject"), rs.getString("title"),
+                rs.getString("status"), rs.getLong("version"), rs.getLong("next_event_sequence"));
+    }
+    private Run runRow(ResultSet rs, int row) throws SQLException {
+        return new Run(rs.getObject("id", UUID.class), rs.getObject("session_id", UUID.class),
+                rs.getObject("profile_revision_id", UUID.class), rs.getLong("input_event_sequence"),
+                rs.getLong("checkpoint_sequence"), RunStatus.valueOf(rs.getString("status")),
+                rs.getString("next_action"), rs.getLong("version"));
+    }
+    private String encode(Map<String, String> value) {
+        try { return json.writeValueAsString(value); }
+        catch (RuntimeException failure) { throw new Unavailable(); }
+    }
+    private Map<String, String> decode(String value) {
+        try { return json.readValue(value, BODY_TYPE); }
+        catch (RuntimeException failure) { throw new Unavailable(); }
+    }
+    private static <T> T one(List<T> rows) { if (rows.size() != 1) throw new Conflict(); return rows.getFirst(); }
+    private static void transaction() {
+        if (!TransactionSynchronizationManager.isActualTransactionActive())
+            throw new IllegalStateException("Agent store requires an imperative transaction");
+    }
+    private record Receipt(String digest, UUID sessionId, UUID runId) {}
+}

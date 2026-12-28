@@ -22,6 +22,8 @@ Favor deterministic scheduling and state transitions over AI-generated control d
 
 Java conventions: use explicit imports for types instead of fully qualified class names in code, including tests; qualify a name only to resolve an actual collision. Use YAML for Spring configuration. Use Spring WebFlux for the HTTP layer; keep blocking JDBC/Flowable operations off reactive event-loop threads and preserve imperative transaction boundaries.
 
+Java tests: use JUnit 5 for new tests, with explicit Arrange, Act and Assert comment headings. Prefer MockitoExtension with annotated mocks and injection over manual mock creation. Keep framework-free unit tests distinct from disposable real-PostgreSQL integration tests; database guarantees require integration verification.
+
 Documentation categories: [research](docs/research/README.md), [requirements](docs/requirements/README.md), [architecture](docs/architecture/README.md), and [consumer user guide](docs/user-guide/README.md). Read the [architecture overview](docs/architecture/overview.md) and [roadmap](docs/requirements/roadmap.md) before changes. Keep reproduction instructions beside spike code and link them from research.
 
 Use hexagonal feature boundaries: keep domain and application code framework-free; expose use cases through inbound ports and persistence/provider/transaction needs through outbound ports. HTTP, scheduling, JDBC and serialization belong in adapters. Wire concrete implementations in configuration; adapters depend on core ports rather than one another. Preserve transaction semantics and architecture dependency tests when refactoring.
@@ -50,7 +52,8 @@ to scope source inspection; a repository-wide scan is not the onboarding path.
 | Project-configured delivery validation and issue closure | [Project-configured delivery](docs/user-guide/story-delivery.md) — #181; advisory CI, frozen reviewed-epic validation and operator-attested reconciliation |
 | Agent story order, dependencies and epic integration/issue closure | [Agent implementation plan](docs/requirements/agent-implementation-plan.md) — #178, child stories #180–#194 |
 | Agent owner decisions, development defaults and hosting/execution gates | [Agent operating contract](docs/requirements/agent-operating-contract.md) — #180; accepted development defaults; hosting choices remain gated |
-| Durable agent sessions, llama.cpp profiles, remote API and recovery | [Durable remote agent](docs/architecture/durable-agent.md) — proposed runtime; Epic #178 has owner-authorized stories |
+| Agent foundation verification, schema/role isolation and health-only startup | [Agent persistence foundation](docs/user-guide/agent-persistence.md) — #182; trusted internal storage, no remote APIs or execution |
+| Durable agent sessions, llama.cpp profiles, remote API and recovery | [Durable remote agent](docs/architecture/durable-agent.md) — #182 storage foundation implemented; remote runtime proposed; Epic #178 has owner-authorized stories |
 | Worker API messages, leases, fencing and cancellation | [Worker protocol](docs/requirements/worker-protocol.md) — proposed contract, not implemented endpoints |
 | Initial deployment target, operating decisions and authorization gates | [Control-plane deployment contract](docs/requirements/control-plane-deployment.md) — proposed; host verification and owner decisions pending |
 | Deployable runtime/migration images, revision identity and packaging smoke checks | [Control-plane packaging](docs/user-guide/control-plane-packaging.md) |

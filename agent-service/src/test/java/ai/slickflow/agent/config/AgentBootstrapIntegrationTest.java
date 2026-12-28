@@ -1,0 +1,289 @@
+package ai.slickflow.agent.config;
+
+import ai.slickflow.agent.AgentApplication;
+import ai.slickflow.agent.AgentDatabaseMigrator;
+import com.zaxxer.hikari.HikariDataSource;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.sql.DriverManager;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.web.server.context.WebServerApplicationContext;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
+
+/** Unique disposable PostgreSQL databases/roles only; no H2 or skipped integration fallback. */
+class AgentBootstrapIntegrationTest {
+    private static final String FIXTURE_PASSWORD = "isolated-fixture-only";
+    private String adminUrl;
+    private String database;
+    private String migrationRole;
+    private String runtimeRole;
+    private String url;
+    private JdbcTemplate admin;
+    private DriverManagerDataSource owner;
+    private DriverManagerDataSource runtime;
+
+    @BeforeEach
+    void fixture() throws Exception {
+        adminUrl = System.getenv("SLICKFLOW_DB_URL");
+        assertThat(adminUrl).as("Use the disposable agent verification entry point").isNotBlank();
+        String suffix = UUID.randomUUID().toString().replace("-", "");
+        database = "agent_boot_" + suffix;
+        migrationRole = "agent_owner_" + suffix;
+        runtimeRole = "agent_runtime_" + suffix;
+        try (var connection = DriverManager.getConnection(adminUrl, System.getenv("SLICKFLOW_DB_USER"), System.getenv("SLICKFLOW_DB_PASSWORD"));
+             var statement = connection.createStatement()) {
+            statement.execute("create role " + migrationRole + " login password '" + FIXTURE_PASSWORD + "'");
+            statement.execute("create role " + runtimeRole + " login password '" + FIXTURE_PASSWORD + "'");
+            statement.execute("create database " + database + " owner " + migrationRole);
+        }
+        url = adminUrl.substring(0, adminUrl.lastIndexOf('/') + 1) + database + "?currentSchema=agent";
+        owner = new DriverManagerDataSource(url, migrationRole, FIXTURE_PASSWORD);
+        runtime = new DriverManagerDataSource(url, runtimeRole, FIXTURE_PASSWORD);
+        admin = new JdbcTemplate(new DriverManagerDataSource(url, System.getenv("SLICKFLOW_DB_USER"), System.getenv("SLICKFLOW_DB_PASSWORD")));
+        admin.execute("create schema slickflow");
+        admin.execute("create table slickflow.sentinel(value text)");
+        admin.update("insert into slickflow.sentinel values ('untouched-fixture')");
+        admin.execute("create schema flowable");
+        admin.execute("create table flowable.sentinel(value text)");
+    }
+
+    @AfterEach
+    void cleanup() throws Exception {
+        if (database == null) return;
+        try (var connection = DriverManager.getConnection(adminUrl, System.getenv("SLICKFLOW_DB_USER"), System.getenv("SLICKFLOW_DB_PASSWORD"));
+             var statement = connection.createStatement()) {
+            statement.execute("drop database if exists " + database + " with (force)");
+            statement.execute("drop role if exists " + runtimeRole);
+            statement.execute("drop role if exists " + migrationRole);
+        }
+    }
+
+    private void migrate() { AgentDatabaseMigrator.migrate(owner, url, runtimeRole); }
+
+    private ConfigurableApplicationContext start(String role, boolean http) {
+        var arguments = new ArrayList<>(List.of("--slickflow.agent.database.url=" + url,
+                "--slickflow.agent.database.username=" + role,
+                "--slickflow.agent.database.password=" + FIXTURE_PASSWORD,
+                "--logging.level.root=ERROR"));
+        if (http) arguments.add("--server.port=0");
+        return new SpringApplicationBuilder(AgentApplication.class)
+                .web(http ? WebApplicationType.REACTIVE : WebApplicationType.NONE)
+                .run(arguments.toArray(String[]::new));
+    }
+
+
+    @Test
+    void migrationAndRestrictedRuntimePreserveOtherSchemasAndHistoryAcrossRestart() {
+        // Arrange
+        migrate();
+
+        // Act
+        migrate();
+        var first = runtimeSnapshot();
+        var restarted = runtimeSnapshot();
+        var tableCount = admin.queryForObject("select count(*) from information_schema.tables where table_schema='agent'", Integer.class);
+        var migrationCount = admin.queryForObject("select count(*) from agent.flyway_schema_history where version='1' and success", Integer.class);
+        var sentinel = admin.queryForObject("select value from slickflow.sentinel", String.class);
+
+        // Assert
+        assertThat(first).containsEntry("poolSize", 4).containsEntry("schema", "agent")
+                .containsEntry("flywayEnabled", "false").containsEntry("address", "127.0.0.1")
+                .containsEntry("port", "8081").containsEntry("exposedEndpoints", "health")
+                .containsEntry("runCount", 0);
+        assertThat(restarted).isEqualTo(first);
+        assertThat(tableCount).isEqualTo(8);
+        assertThat(migrationCount).isEqualTo(1);
+        assertThat(sentinel).isEqualTo("untouched-fixture");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"select count(*) from slickflow.sentinel", "create table agent.forbidden(id integer)",
+            "delete from agent_session", "update session_event set type='REWRITTEN'",
+            "update model_profile_revision set profile_key='REWRITTEN'",
+            "update command_receipt set operation='REWRITTEN'", "update flyway_schema_history set checksum=0"})
+    void runtimeRejectsAccessOutsideItsTablePrivileges(String sql) {
+        // Arrange
+        migrate();
+        var jdbc = new JdbcTemplate(runtime);
+
+        // Act
+        var failure = catchThrowable(() -> jdbc.execute(sql));
+
+        // Assert
+        assertThat(failure).isInstanceOf(RuntimeException.class);
+    }
+
+    @Test
+    void runtimeRefusesMissingSchemaWithoutCreatingObjects() {
+        // Arrange: the fixture database has no agent schema.
+
+        // Act
+        var failure = catchThrowable(() -> start(runtimeRole, false));
+
+        // Assert
+        assertThat(failure).isInstanceOf(RuntimeException.class);
+        assertThat(admin.queryForObject("select count(*) from pg_namespace where nspname='agent'", Integer.class)).isZero();
+    }
+
+    @Test
+    void runtimeRefusesMigrationOwner() {
+        // Arrange
+        migrate();
+
+        // Act
+        var failure = catchThrowable(() -> start(migrationRole, false));
+
+        // Assert
+        assertThat(failure).isInstanceOf(RuntimeException.class);
+    }
+
+    @Test
+    void runtimeRejectsModifiedMigrationHistoryWithoutRepair() {
+        // Arrange
+        migrate();
+        admin.update("update agent.flyway_schema_history set checksum=0 where version='1'");
+
+        // Act
+        var failure = catchThrowable(() -> start(runtimeRole, false));
+
+        // Assert
+        assertThat(failure).isInstanceOf(RuntimeException.class);
+        assertThat(admin.queryForObject("select checksum from agent.flyway_schema_history where version='1'", Integer.class)).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"IMMUTABLE_UPDATE", "PUBLIC_DELETE", "CONTROL_SCHEMA_USAGE", "PUBLIC_CREATE",
+            "GLOBAL_READ_MEMBERSHIP", "OWNER_MEMBERSHIP"})
+    void runtimeRejectsEffectiveExcessPrivileges(String grant) {
+        // Arrange
+        migrate();
+        admin.execute(excessPrivilege(grant));
+        var schema = new AgentDatabaseSchema("agent");
+
+        // Act
+        var failure = catchThrowable(() -> AgentDatabasePrivileges.validateRuntime(runtime, schema));
+
+        // Assert
+        assertThat(failure).isInstanceOf(IllegalStateException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"CONTROL_SCHEMA_USAGE", "OWNER_MEMBERSHIP"})
+    void migrationRejectsExistingCrossSchemaOrOwnerPrivileges(String grant) {
+        // Arrange
+        migrate();
+        admin.execute(excessPrivilege(grant));
+
+        // Act
+        var failure = catchThrowable(this::migrate);
+
+        // Assert
+        assertThat(failure).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void temporaryTableCannotSpoofTheDeferredUserInputConstraint() {
+        // Arrange
+        migrate();
+        UUID sessionId = UUID.randomUUID();
+        UUID profileId = UUID.randomUUID();
+        UUID runId = UUID.randomUUID();
+        admin.update("insert into agent.agent_session(id,project_id,owner_issuer,owner_subject,title) values (?,?,?,?,?)",
+                sessionId, UUID.randomUUID(), "fixture", "fixture", "isolated");
+        admin.update("insert into agent.model_profile_revision(id,profile_key,revision,configuration,digest) values (?, 'fixture',1,'{}',?)",
+                profileId, "a".repeat(64));
+        var jdbc = new JdbcTemplate(runtime);
+        var transaction = new TransactionTemplate(new JdbcTransactionManager(runtime));
+
+        // Act
+        var failure = catchThrowable(() -> transaction.executeWithoutResult(status -> {
+            jdbc.execute("create temporary table session_event(session_id uuid, sequence bigint, run_id uuid, type text)");
+            jdbc.execute("set local search_path to pg_temp, agent");
+            jdbc.update("""
+                    insert into agent.agent_run(id,session_id,profile_revision_id,input_event_sequence,checkpoint_sequence,status,next_action)
+                    values (?,?,?,1,1,'QUEUED','PREPARE_CONTEXT')
+                    """, runId, sessionId, profileId);
+            jdbc.update("""
+                    insert into agent.session_event(session_id,sequence,run_id,type,payload_schema_version,payload)
+                    values (?,1,?,'SYSTEM',1,'{}')
+                    """, sessionId, runId);
+            jdbc.update("insert into pg_temp.session_event values (?,1,?,'USER_INPUT')", sessionId, runId);
+        }));
+
+        // Assert
+        assertThat(failure).isInstanceOf(RuntimeException.class);
+        assertThat(admin.queryForObject("select count(*) from agent.agent_run", Integer.class)).isZero();
+        assertThat(admin.queryForObject("select count(*) from agent.session_event", Integer.class)).isZero();
+    }
+
+    @Test
+    void onlyHealthIsPublicAndDatabaseFailureChangesHealthToUnavailable() throws Exception {
+        // Arrange
+        migrate();
+        try (var context = start(runtimeRole, true)) {
+            int port = ((WebServerApplicationContext) context).getWebServer().getPort();
+            var client = HttpClient.newHttpClient();
+            String base = "http://127.0.0.1:" + port;
+
+            // Act
+            var health = client.send(HttpRequest.newBuilder(URI.create(base + "/actuator/health")).build(), HttpResponse.BodyHandlers.ofString());
+            var denied = client.send(HttpRequest.newBuilder(URI.create(base + "/api/agent/v1/sessions")).build(), HttpResponse.BodyHandlers.ofString());
+            try (var connection = DriverManager.getConnection(adminUrl, System.getenv("SLICKFLOW_DB_USER"), System.getenv("SLICKFLOW_DB_PASSWORD"));
+                 var statement = connection.createStatement()) {
+                statement.execute("drop database " + database + " with (force)");
+            }
+            var unavailable = client.send(HttpRequest.newBuilder(URI.create(base + "/actuator/health"))
+                    .timeout(Duration.ofSeconds(15)).build(), HttpResponse.BodyHandlers.ofString());
+
+            // Assert
+            assertThat(health.statusCode()).isEqualTo(200);
+            assertThat(health.body()).isEqualTo("{\"status\":\"UP\"}");
+            assertThat(denied.statusCode()).isEqualTo(401);
+            assertThat(unavailable.statusCode()).isEqualTo(503);
+            assertThat(unavailable.body()).isEqualTo("{\"status\":\"DOWN\"}");
+        }
+    }
+
+    private Map<String, Object> runtimeSnapshot() {
+        try (var context = start(runtimeRole, false)) {
+            var pool = context.getBean(HikariDataSource.class);
+            var environment = context.getEnvironment();
+            return Map.of("poolSize", pool.getMaximumPoolSize(), "schema", pool.getSchema(),
+                    "flywayEnabled", environment.getProperty("spring.flyway.enabled"),
+                    "address", environment.getProperty("server.address"), "port", environment.getProperty("server.port"),
+                    "exposedEndpoints", environment.getProperty("management.endpoints.web.exposure.include"),
+                    "runCount", context.getBean(JdbcTemplate.class).queryForObject("select count(*) from agent_run", Integer.class));
+        }
+    }
+
+    private String excessPrivilege(String grant) {
+        return switch (grant) {
+            case "IMMUTABLE_UPDATE" -> "grant update on agent.model_profile_revision to " + runtimeRole;
+            case "PUBLIC_DELETE" -> "grant delete on agent.agent_session to public";
+            case "CONTROL_SCHEMA_USAGE" -> "grant usage on schema slickflow to " + runtimeRole;
+            case "PUBLIC_CREATE" -> "grant create on schema public to " + runtimeRole;
+            case "GLOBAL_READ_MEMBERSHIP" -> "grant pg_read_all_data to " + runtimeRole;
+            case "OWNER_MEMBERSHIP" -> "grant " + migrationRole + " to " + runtimeRole;
+            default -> throw new IllegalArgumentException("Unknown fixture grant");
+        };
+    }
+}
