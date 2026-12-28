@@ -152,9 +152,11 @@ implemented capabilities or longer-term proposed design, not extra active Epics.
 #175 and unmerged PR #177 are superseded; their useful scope is retained in the
 [existing performer boundary](../architecture/workflow-boundaries.md#reusable-performers-and-model-selection)
 and [durable-agent design](../architecture/durable-agent.md#development-role-and-runtime-choice).
-Codex is an existing runtime option, while #178 implements the durable llama.cpp
-service. Model choices use each runtime's authorized mechanism, without silent
-fallback or inferred publication authority. Project workflows own development
+Agent implementations and inference backends are independently swappable behind
+their respective ports. #178 supplies a durable agent implementation with its
+approved initial inference adapter; the shared workflow contract does not bind
+all agents to that backend. Model/profile choices require compatible authorized
+bindings, without silent fallback or inferred publication authority. Project workflows own development
 steps and use generic capabilities rather than per-project agent applications.
 
 #129 owns static declarations and remains independent of agent availability.

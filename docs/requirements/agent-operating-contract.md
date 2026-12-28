@@ -128,9 +128,12 @@ and verified behavior as delivery proceeds.
 ## Shared development and publication boundary
 
 The [reusable performer contract](../architecture/workflow-boundaries.md#reusable-performers-and-model-selection)
-applies to this service alongside other runtime options. Projects own development
-steps; the service resolves only authorized model-profile revisions. No default
-model, Codex-only requirement or project-specific development application is added.
+applies to this service through separate agent-invocation and inference adapter
+boundaries. Projects own development steps; the service resolves only authorized
+compatible inference/model-profile bindings. No default model, universal agent or
+engine implementation, or project-specific development application is imposed by
+the shared contract. This Epic retains its approved initial inference-adapter scope;
+additional compatible adapters are not claimed delivered by this clarification.
 When a later approved tool policy permits repository publication, trusted tool
 infrastructure obtains scoped short-lived credentials automatically and keeps
 provider keys/bootstraps outside model input. Session ownership and model choice

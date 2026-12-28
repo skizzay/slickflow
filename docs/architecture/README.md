@@ -39,6 +39,6 @@ execution and worker integration remain outside that acceptance.
 
 - [Agent operating contract](../requirements/agent-operating-contract.md) — #180 operating decisions and fail-closed gates for the proposed agent; development defaults accepted; hosting choices remain gated.
 
-- [Reusable performers and model selection](workflow-boundaries.md#reusable-performers-and-model-selection) — project-owned development roles, alternative agent runtimes, model/profile resolution and trusted publication authority; workflow dispatch remains proposed.
+- [Reusable performers and model selection](workflow-boundaries.md#reusable-performers-and-model-selection) — project-owned development roles, independently swappable agent/inference adapters, model/profile resolution and trusted publication authority; workflow dispatch remains proposed.
 
 - [Agent model profiles and inference](../user-guide/agent-model-profiles.md) — trusted YAML, immutable revision/manifest matching, bounded provider requests and opt-in qualification evidence (#183); no live model selected.
