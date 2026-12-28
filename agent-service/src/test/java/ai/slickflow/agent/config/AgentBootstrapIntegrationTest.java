@@ -11,10 +11,13 @@ import java.sql.DriverManager;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
@@ -24,7 +27,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 /** Unique disposable PostgreSQL databases/roles only; no H2 or skipped integration fallback. */
 class AgentBootstrapIntegrationTest {
@@ -87,75 +90,119 @@ class AgentBootstrapIntegrationTest {
                 .run(arguments.toArray(String[]::new));
     }
 
+
     @Test
     void migrationAndRestrictedRuntimePreserveOtherSchemasAndHistoryAcrossRestart() {
+        // Arrange
         migrate();
+
+        // Act
         migrate();
-        try (var first = start(runtimeRole, false)) {
-            var pool = first.getBean(HikariDataSource.class);
-            assertThat(pool.getMaximumPoolSize()).isEqualTo(4);
-            assertThat(pool.getSchema()).isEqualTo("agent");
-            assertThat(admin.queryForObject("select count(*) from information_schema.tables where table_schema='agent'", Integer.class)).isEqualTo(8);
-            assertThat(admin.queryForObject("select count(*) from agent.flyway_schema_history where version='1' and success", Integer.class)).isEqualTo(1);
-            assertThat(admin.queryForObject("select value from slickflow.sentinel", String.class)).isEqualTo("untouched-fixture");
-            assertThat(first.getEnvironment().getProperty("spring.flyway.enabled")).isEqualTo("false");
-            assertThat(first.getEnvironment().getProperty("server.address")).isEqualTo("127.0.0.1");
-            assertThat(first.getEnvironment().getProperty("server.port")).isEqualTo("8081");
-            assertThat(first.getEnvironment().getProperty("management.endpoints.web.exposure.include")).isEqualTo("health");
-        }
-        try (var restarted = start(runtimeRole, false)) {
-            assertThat(restarted.getBean(JdbcTemplate.class).queryForObject("select count(*) from agent_run", Integer.class)).isZero();
-        }
+        var first = runtimeSnapshot();
+        var restarted = runtimeSnapshot();
+        var tableCount = admin.queryForObject("select count(*) from information_schema.tables where table_schema='agent'", Integer.class);
+        var migrationCount = admin.queryForObject("select count(*) from agent.flyway_schema_history where version='1' and success", Integer.class);
+        var sentinel = admin.queryForObject("select value from slickflow.sentinel", String.class);
+
+        // Assert
+        assertThat(first).containsEntry("poolSize", 4).containsEntry("schema", "agent")
+                .containsEntry("flywayEnabled", "false").containsEntry("address", "127.0.0.1")
+                .containsEntry("port", "8081").containsEntry("exposedEndpoints", "health")
+                .containsEntry("runCount", 0);
+        assertThat(restarted).isEqualTo(first);
+        assertThat(tableCount).isEqualTo(8);
+        assertThat(migrationCount).isEqualTo(1);
+        assertThat(sentinel).isEqualTo("untouched-fixture");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"select count(*) from slickflow.sentinel", "create table agent.forbidden(id integer)",
+            "delete from agent_session", "update session_event set type='REWRITTEN'",
+            "update model_profile_revision set profile_key='REWRITTEN'",
+            "update command_receipt set operation='REWRITTEN'", "update flyway_schema_history set checksum=0"})
+    void runtimeRejectsAccessOutsideItsTablePrivileges(String sql) {
+        // Arrange
+        migrate();
         var jdbc = new JdbcTemplate(runtime);
-        assertThatThrownBy(() -> jdbc.queryForObject("select count(*) from slickflow.sentinel", Integer.class)).isInstanceOf(RuntimeException.class);
-        assertThatThrownBy(() -> jdbc.execute("create table agent.forbidden(id integer)")).isInstanceOf(RuntimeException.class);
-        assertThatThrownBy(() -> jdbc.update("delete from agent_session")).isInstanceOf(RuntimeException.class);
-        assertThatThrownBy(() -> jdbc.update("update session_event set type='REWRITTEN'")).isInstanceOf(RuntimeException.class);
-        assertThatThrownBy(() -> jdbc.update("update model_profile_revision set profile_key='REWRITTEN'")).isInstanceOf(RuntimeException.class);
-        assertThatThrownBy(() -> jdbc.update("update command_receipt set operation='REWRITTEN'")).isInstanceOf(RuntimeException.class);
-        assertThatThrownBy(() -> jdbc.update("update flyway_schema_history set checksum=0")).isInstanceOf(RuntimeException.class);
+
+        // Act
+        var failure = catchThrowable(() -> jdbc.execute(sql));
+
+        // Assert
+        assertThat(failure).isInstanceOf(RuntimeException.class);
     }
 
     @Test
-    void runtimeRefusesMissingSchemaAndMigrationOwnerWithoutCreatingOrRepairingObjects() {
-        assertThatThrownBy(() -> start(runtimeRole, false)).isInstanceOf(RuntimeException.class);
+    void runtimeRefusesMissingSchemaWithoutCreatingObjects() {
+        // Arrange: the fixture database has no agent schema.
+
+        // Act
+        var failure = catchThrowable(() -> start(runtimeRole, false));
+
+        // Assert
+        assertThat(failure).isInstanceOf(RuntimeException.class);
         assertThat(admin.queryForObject("select count(*) from pg_namespace where nspname='agent'", Integer.class)).isZero();
-        migrate();
-        assertThatThrownBy(() -> start(migrationRole, false)).isInstanceOf(RuntimeException.class);
-        Integer checksum = admin.queryForObject("select checksum from agent.flyway_schema_history where version='1'", Integer.class);
-        admin.update("update agent.flyway_schema_history set checksum=0 where version='1'");
-        assertThatThrownBy(() -> start(runtimeRole, false)).isInstanceOf(RuntimeException.class);
-        assertThat(admin.queryForObject("select checksum from agent.flyway_schema_history where version='1'", Integer.class)).isZero();
-        admin.update("update agent.flyway_schema_history set checksum=? where version='1'", checksum);
     }
 
     @Test
-    void effectiveExcessPublicMembershipAndCrossSchemaPrivilegesFailClosed() {
+    void runtimeRefusesMigrationOwner() {
+        // Arrange
         migrate();
+
+        // Act
+        var failure = catchThrowable(() -> start(migrationRole, false));
+
+        // Assert
+        assertThat(failure).isInstanceOf(RuntimeException.class);
+    }
+
+    @Test
+    void runtimeRejectsModifiedMigrationHistoryWithoutRepair() {
+        // Arrange
+        migrate();
+        admin.update("update agent.flyway_schema_history set checksum=0 where version='1'");
+
+        // Act
+        var failure = catchThrowable(() -> start(runtimeRole, false));
+
+        // Assert
+        assertThat(failure).isInstanceOf(RuntimeException.class);
+        assertThat(admin.queryForObject("select checksum from agent.flyway_schema_history where version='1'", Integer.class)).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"IMMUTABLE_UPDATE", "PUBLIC_DELETE", "CONTROL_SCHEMA_USAGE", "PUBLIC_CREATE",
+            "GLOBAL_READ_MEMBERSHIP", "OWNER_MEMBERSHIP"})
+    void runtimeRejectsEffectiveExcessPrivileges(String grant) {
+        // Arrange
+        migrate();
+        admin.execute(excessPrivilege(grant));
         var schema = new AgentDatabaseSchema("agent");
-        admin.execute("grant update on agent.model_profile_revision to " + runtimeRole);
-        assertThatThrownBy(() -> AgentDatabasePrivileges.validateRuntime(runtime, schema)).isInstanceOf(IllegalStateException.class);
-        admin.execute("revoke update on agent.model_profile_revision from " + runtimeRole);
-        admin.execute("grant delete on agent.agent_session to public");
-        assertThatThrownBy(() -> AgentDatabasePrivileges.validateRuntime(runtime, schema)).isInstanceOf(IllegalStateException.class);
-        admin.execute("revoke delete on agent.agent_session from public");
-        admin.execute("grant usage on schema slickflow to " + runtimeRole);
-        assertThatThrownBy(() -> AgentDatabasePrivileges.validateRuntime(runtime, schema)).isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(this::migrate).isInstanceOf(IllegalStateException.class);
-        admin.execute("revoke usage on schema slickflow from " + runtimeRole);
-        admin.execute("grant create on schema public to " + runtimeRole);
-        assertThatThrownBy(() -> AgentDatabasePrivileges.validateRuntime(runtime, schema)).isInstanceOf(IllegalStateException.class);
-        admin.execute("revoke create on schema public from " + runtimeRole);
-        admin.execute("grant pg_read_all_data to " + runtimeRole);
-        assertThatThrownBy(() -> AgentDatabasePrivileges.validateRuntime(runtime, schema)).isInstanceOf(IllegalStateException.class);
-        admin.execute("revoke pg_read_all_data from " + runtimeRole);
-        admin.execute("grant " + migrationRole + " to " + runtimeRole);
-        assertThatThrownBy(() -> AgentDatabasePrivileges.validateRuntime(runtime, schema)).isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(this::migrate).isInstanceOf(IllegalStateException.class);
+
+        // Act
+        var failure = catchThrowable(() -> AgentDatabasePrivileges.validateRuntime(runtime, schema));
+
+        // Assert
+        assertThat(failure).isInstanceOf(IllegalStateException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"CONTROL_SCHEMA_USAGE", "OWNER_MEMBERSHIP"})
+    void migrationRejectsExistingCrossSchemaOrOwnerPrivileges(String grant) {
+        // Arrange
+        migrate();
+        admin.execute(excessPrivilege(grant));
+
+        // Act
+        var failure = catchThrowable(this::migrate);
+
+        // Assert
+        assertThat(failure).isInstanceOf(IllegalStateException.class);
     }
 
     @Test
     void temporaryTableCannotSpoofTheDeferredUserInputConstraint() {
+        // Arrange
         migrate();
         UUID sessionId = UUID.randomUUID();
         UUID profileId = UUID.randomUUID();
@@ -166,7 +213,9 @@ class AgentBootstrapIntegrationTest {
                 profileId, "a".repeat(64));
         var jdbc = new JdbcTemplate(runtime);
         var transaction = new TransactionTemplate(new JdbcTransactionManager(runtime));
-        assertThatThrownBy(() -> transaction.executeWithoutResult(status -> {
+
+        // Act
+        var failure = catchThrowable(() -> transaction.executeWithoutResult(status -> {
             jdbc.execute("create temporary table session_event(session_id uuid, sequence bigint, run_id uuid, type text)");
             jdbc.execute("set local search_path to pg_temp, agent");
             jdbc.update("""
@@ -178,31 +227,63 @@ class AgentBootstrapIntegrationTest {
                     values (?,1,?,'SYSTEM',1,'{}')
                     """, sessionId, runId);
             jdbc.update("insert into pg_temp.session_event values (?,1,?,'USER_INPUT')", sessionId, runId);
-        })).isInstanceOf(RuntimeException.class);
+        }));
+
+        // Assert
+        assertThat(failure).isInstanceOf(RuntimeException.class);
         assertThat(admin.queryForObject("select count(*) from agent.agent_run", Integer.class)).isZero();
         assertThat(admin.queryForObject("select count(*) from agent.session_event", Integer.class)).isZero();
     }
 
     @Test
     void onlyHealthIsPublicAndDatabaseFailureChangesHealthToUnavailable() throws Exception {
+        // Arrange
         migrate();
         try (var context = start(runtimeRole, true)) {
             int port = ((WebServerApplicationContext) context).getWebServer().getPort();
             var client = HttpClient.newHttpClient();
             String base = "http://127.0.0.1:" + port;
+
+            // Act
             var health = client.send(HttpRequest.newBuilder(URI.create(base + "/actuator/health")).build(), HttpResponse.BodyHandlers.ofString());
-            assertThat(health.statusCode()).isEqualTo(200);
-            assertThat(health.body()).isEqualTo("{\"status\":\"UP\"}");
             var denied = client.send(HttpRequest.newBuilder(URI.create(base + "/api/agent/v1/sessions")).build(), HttpResponse.BodyHandlers.ofString());
-            assertThat(denied.statusCode()).isEqualTo(401);
             try (var connection = DriverManager.getConnection(adminUrl, System.getenv("SLICKFLOW_DB_USER"), System.getenv("SLICKFLOW_DB_PASSWORD"));
                  var statement = connection.createStatement()) {
                 statement.execute("drop database " + database + " with (force)");
             }
             var unavailable = client.send(HttpRequest.newBuilder(URI.create(base + "/actuator/health"))
                     .timeout(Duration.ofSeconds(15)).build(), HttpResponse.BodyHandlers.ofString());
+
+            // Assert
+            assertThat(health.statusCode()).isEqualTo(200);
+            assertThat(health.body()).isEqualTo("{\"status\":\"UP\"}");
+            assertThat(denied.statusCode()).isEqualTo(401);
             assertThat(unavailable.statusCode()).isEqualTo(503);
             assertThat(unavailable.body()).isEqualTo("{\"status\":\"DOWN\"}");
         }
+    }
+
+    private Map<String, Object> runtimeSnapshot() {
+        try (var context = start(runtimeRole, false)) {
+            var pool = context.getBean(HikariDataSource.class);
+            var environment = context.getEnvironment();
+            return Map.of("poolSize", pool.getMaximumPoolSize(), "schema", pool.getSchema(),
+                    "flywayEnabled", environment.getProperty("spring.flyway.enabled"),
+                    "address", environment.getProperty("server.address"), "port", environment.getProperty("server.port"),
+                    "exposedEndpoints", environment.getProperty("management.endpoints.web.exposure.include"),
+                    "runCount", context.getBean(JdbcTemplate.class).queryForObject("select count(*) from agent_run", Integer.class));
+        }
+    }
+
+    private String excessPrivilege(String grant) {
+        return switch (grant) {
+            case "IMMUTABLE_UPDATE" -> "grant update on agent.model_profile_revision to " + runtimeRole;
+            case "PUBLIC_DELETE" -> "grant delete on agent.agent_session to public";
+            case "CONTROL_SCHEMA_USAGE" -> "grant usage on schema slickflow to " + runtimeRole;
+            case "PUBLIC_CREATE" -> "grant create on schema public to " + runtimeRole;
+            case "GLOBAL_READ_MEMBERSHIP" -> "grant pg_read_all_data to " + runtimeRole;
+            case "OWNER_MEMBERSHIP" -> "grant " + migrationRole + " to " + runtimeRole;
+            default -> throw new IllegalArgumentException("Unknown fixture grant");
+        };
     }
 }

@@ -10,9 +10,14 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 class SessionArchitectureTest {
     @Test
     void agentServiceCannotDependOnWorkflowEngineOrControlPlaneInternals() {
-        var service = new ClassFileImporter()
-                .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-                .importPackages("ai.slickflow.agent");
+        // Arrange
+        var importer = new ClassFileImporter()
+                .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS);
+
+        // Act
+        var service = importer.importPackages("ai.slickflow.agent");
+
+        // Assert
         noClasses().should().dependOnClassesThat()
                 .resideInAnyPackage("org.flowable..", "ai.slickflow.controlplane..")
                 .check(service);
@@ -20,10 +25,14 @@ class SessionArchitectureTest {
 
     @Test
     void sessionCoreIsFrameworkFreeAndAdaptersUsePorts() {
-        var feature = new ClassFileImporter()
-                .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-                .importPackages("ai.slickflow.agent.session");
+        // Arrange
+        var importer = new ClassFileImporter()
+                .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS);
 
+        // Act
+        var feature = importer.importPackages("ai.slickflow.agent.session");
+
+        // Assert
         classes().that().resideInAnyPackage("..session.domain..", "..session.application..")
                 .should().onlyDependOnClassesThat()
                 .resideInAnyPackage("java..", "..session.domain..", "..session.application..")

@@ -24,6 +24,13 @@ and drop their own databases and roles. Do not point the fixture environment
 variables at an existing service. The full repository bootstrap verification also
 includes this module; the PostgreSQL 18 regression overlay applies to both modules.
 
+The agent module pins JUnit 5 independently of the parent Boot test defaults.
+Its Java tests use explicit Arrange, Act and Assert comment sections. Core/domain
+unit tests run without PostgreSQL; service unit tests use MockitoExtension with
+annotated collaborators. Separate integration tests exercise real PostgreSQL
+transactions, constraints, grants, restart and HTTP health; they are not counted
+as isolated unit tests. See the [test sources](../../agent-service/src/test/java/ai/slickflow/agent).
+
 ## Runtime and migration separation
 
 The module produces separate runtime and migration JARs through its tested Maven

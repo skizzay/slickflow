@@ -30,7 +30,7 @@ import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 /** Disposable real PostgreSQL only; no production database or inference provider. */
 class SessionPersistenceIntegrationTest {
@@ -92,8 +92,17 @@ class SessionPersistenceIntegrationTest {
 
     @Test
     void submissionPersistsAtomicPinsReceiptEventAndOutboxAndSurvivesAdapterRestart() {
+        // Arrange
         var command = command(session, UUID.randomUUID(), "b".repeat(64));
+        var runtime = new DriverManagerDataSource(url, runtimeRole, runtimePassword);
+
+        // Act
         var submitted = sessions.submit(command);
+        var restarted = new AgentSessionService(new JdbcAgentStore(new JdbcTemplate(runtime)),
+                new JdbcAgentTransactions(new JdbcTransactionManager(runtime)));
+        var reloaded = restarted.run(session.id(), command.runId());
+
+        // Assert
         assertThat(submitted.runId()).isEqualTo(command.runId());
         assertThat(submitted.inputEventSequence()).isEqualTo(1);
         assertThat(submitted.replayed()).isFalse();
@@ -101,11 +110,6 @@ class SessionPersistenceIntegrationTest {
         assertThat(count("session_event")).isEqualTo(1);
         assertThat(count("command_receipt")).isEqualTo(1);
         assertThat(count("outbox")).isEqualTo(1);
-
-        var runtime = new DriverManagerDataSource(url, runtimeRole, runtimePassword);
-        var restarted = new AgentSessionService(new JdbcAgentStore(new JdbcTemplate(runtime)),
-                new JdbcAgentTransactions(new JdbcTransactionManager(runtime)));
-        var reloaded = restarted.run(session.id(), command.runId());
         assertThat(reloaded.sessionId()).isEqualTo(session.id());
         assertThat(reloaded.profileRevisionId()).isEqualTo(profile.id());
         assertThat(reloaded.inputEventSequence()).isEqualTo(1);
@@ -120,16 +124,22 @@ class SessionPersistenceIntegrationTest {
 
     @Test
     void exactCommandReplayReturnsOriginalResultAndConflictingReuseDoesNotAppend() {
+        // Arrange
         var key = UUID.randomUUID();
         var command = command(session, key, "b".repeat(64));
         var submitted = sessions.submit(command);
         var retryWithNewServerRunId = command(session, key, command.requestDigest());
+        var conflicting = command(session, key, "c".repeat(64));
+
+        // Act
         var replay = sessions.submit(retryWithNewServerRunId);
+        var failure = catchThrowable(() -> sessions.submit(conflicting));
+
+        // Assert
         assertThat(replay.runId()).isEqualTo(submitted.runId());
         assertThat(replay.inputEventSequence()).isEqualTo(submitted.inputEventSequence());
         assertThat(replay.replayed()).isTrue();
-        assertThatThrownBy(() -> sessions.submit(command(session, key, "c".repeat(64))))
-                .isInstanceOf(Conflict.class);
+        assertThat(failure).isInstanceOf(Conflict.class);
         assertThat(count("agent_run")).isEqualTo(1);
         assertThat(count("session_event")).isEqualTo(1);
         assertThat(count("command_receipt")).isEqualTo(1);
@@ -138,24 +148,53 @@ class SessionPersistenceIntegrationTest {
 
     @Test
     void callerRollbackRemovesReceiptRunEventAndOutboxTogether() {
+        // Arrange
         var command = command(session, UUID.randomUUID(), "b".repeat(64));
-        assertThatThrownBy(() -> transactions.executeWithoutResult(status -> {
+
+        // Act
+        var failure = catchThrowable(() -> transactions.executeWithoutResult(status -> {
             sessions.submit(command);
             throw new IllegalStateException("fixture rollback");
-        })).isInstanceOf(IllegalStateException.class).hasMessage("fixture rollback");
+        }));
+
+        // Assert
+        assertThat(failure).isInstanceOf(IllegalStateException.class).hasMessage("fixture rollback");
         assertThat(count("agent_run")).isZero();
         assertThat(count("session_event")).isZero();
         assertThat(count("command_receipt")).isZero();
         assertThat(count("outbox")).isZero();
         assertThat(sessions.session(session.id()).nextEventSequence()).isEqualTo(1);
-        assertThat(sessions.submit(command).replayed()).isFalse();
+    }
+
+    @Test
+    void rolledBackSubmissionCanReuseItsIdempotencyKey() {
+        // Arrange
+        var command = command(session, UUID.randomUUID(), "b".repeat(64));
+        transactions.executeWithoutResult(status -> {
+            sessions.submit(command);
+            status.setRollbackOnly();
+        });
+
+        // Act
+        var submitted = sessions.submit(command);
+
+        // Assert
+        assertThat(submitted.replayed()).isFalse();
+        assertThat(submitted.inputEventSequence()).isEqualTo(1);
+        assertThat(count("command_receipt")).isEqualTo(1);
     }
 
     @Test
     void rejectedProfileReferenceRollsBackSequenceAndEverySubmissionWrite() {
+        // Arrange
         var command = new StartRun(session.id(), UUID.randomUUID(), UUID.randomUUID(), session.projectId(),
                 session.ownerIssuer(), session.ownerSubject(), UUID.randomUUID(), "b".repeat(64), Map.of());
-        assertThatThrownBy(() -> sessions.submit(command)).isInstanceOf(Conflict.class);
+
+        // Act
+        var failure = catchThrowable(() -> sessions.submit(command));
+
+        // Assert
+        assertThat(failure).isInstanceOf(Conflict.class);
         assertThat(count("agent_run")).isZero();
         assertThat(count("session_event")).isZero();
         assertThat(count("command_receipt")).isZero();
@@ -165,39 +204,56 @@ class SessionPersistenceIntegrationTest {
 
     @Test
     void nonterminalRunExcludesAnotherRunAndTerminalCheckpointReleasesTheSession() {
+        // Arrange
         var first = sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
         sessions.checkpoint(checkpoint(first.runId(), 0, RunStatus.PAUSED));
-        assertThatThrownBy(() -> sessions.submit(command(session, UUID.randomUUID(), "c".repeat(64))))
-                .isInstanceOf(Conflict.class);
+        var nextCommand = command(session, UUID.randomUUID(), "c".repeat(64));
+
+        // Act
+        var pausedConflict = catchThrowable(() -> sessions.submit(nextCommand));
         var terminal = sessions.checkpoint(checkpoint(first.runId(), 1, RunStatus.SUCCEEDED));
+        var second = sessions.submit(nextCommand);
+        var terminalConflict = catchThrowable(() -> sessions.checkpoint(checkpoint(first.runId(), 2, RunStatus.RUNNING)));
+
+        // Assert
+        assertThat(pausedConflict).isInstanceOf(Conflict.class);
         assertThat(terminal.version()).isEqualTo(2);
-        var second = sessions.submit(command(session, UUID.randomUUID(), "d".repeat(64)));
         assertThat(second.runId()).isNotEqualTo(first.runId());
         assertThat(count("agent_run")).isEqualTo(2);
-        assertThatThrownBy(() -> sessions.checkpoint(checkpoint(first.runId(), 2, RunStatus.RUNNING)))
-                .isInstanceOf(Conflict.class);
+        assertThat(terminalConflict).isInstanceOf(Conflict.class);
     }
 
     @Test
     void staleCheckpointVersionCannotAppendAnEventOrChangeCommittedState() {
+        // Arrange
         var submitted = sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
         var committed = sessions.checkpoint(checkpoint(submitted.runId(), 0, RunStatus.RUNNING));
+        var stale = checkpoint(submitted.runId(), 0, RunStatus.CANCELLED);
+
+        // Act
+        var failure = catchThrowable(() -> sessions.checkpoint(stale));
+
+        // Assert
         assertThat(committed.version()).isEqualTo(1);
-        assertThatThrownBy(() -> sessions.checkpoint(checkpoint(submitted.runId(), 0, RunStatus.CANCELLED)))
-                .isInstanceOf(Conflict.class);
+        assertThat(failure).isInstanceOf(Conflict.class);
         assertThat(sessions.run(session.id(), submitted.runId())).isEqualTo(committed);
         assertThat(sessions.events(session.id(), 0, 100)).extracting(Event::sequence).containsExactly(1L, 2L);
     }
 
     @Test
     void invalidPersistedEventRollsBackCheckpointAndAllocatedSequence() {
+        // Arrange
         var submitted = sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
         var before = sessions.run(session.id(), submitted.runId());
-        // Java/JSON permit NUL, while PostgreSQL jsonb rejects its escaped representation.
-        // This fails in SQL after allocation, rather than in pre-transaction value validation.
+        // Java/JSON permit NUL; PostgreSQL jsonb rejects it after sequence allocation.
         var invalid = new Checkpoint(session.id(), submitted.runId(), 0, RunStatus.RUNNING,
                 "FIXTURE_NEXT", "FIXTURE_CHECKPOINT", Map.of("invalid", "\0"));
-        assertThatThrownBy(() -> sessions.checkpoint(invalid)).isInstanceOf(Conflict.class);
+
+        // Act
+        var failure = catchThrowable(() -> sessions.checkpoint(invalid));
+
+        // Assert
+        assertThat(failure).isInstanceOf(Conflict.class);
         assertThat(sessions.run(session.id(), submitted.runId())).isEqualTo(before);
         assertThat(sessions.session(session.id()).nextEventSequence()).isEqualTo(2);
         assertThat(count("session_event")).isEqualTo(1);
@@ -206,21 +262,27 @@ class SessionPersistenceIntegrationTest {
 
     @Test
     void compositeReferencesRejectAnotherSessionsRunAndCheckpointEvent() {
+        // Arrange
         var submitted = sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
         var other = new Session(UUID.randomUUID(), session.projectId(), session.ownerIssuer(), session.ownerSubject(),
                 "Other disposable session", "OPEN", 0, 1);
         sessions.create(other);
-        assertThatThrownBy(() -> transactions.executeWithoutResult(status -> jdbc.update("""
-                insert into session_event(session_id,sequence,run_id,type,payload_schema_version,payload)
-                values (?,1,?,'FIXTURE_EVENT',1,'{}'::jsonb)
-                """, other.id(), submitted.runId()))).isInstanceOf(DataAccessException.class);
         jdbc.update("""
                 insert into session_event(session_id,sequence,type,payload_schema_version,payload)
                 values (?,2,'FIXTURE_EVENT',1,'{}'::jsonb)
                 """, other.id());
-        assertThatThrownBy(() -> transactions.executeWithoutResult(status -> jdbc.update(
-                "update agent_run set checkpoint_sequence=2 where id=?", submitted.runId())))
-                .isInstanceOf(DataAccessException.class);
+
+        // Act
+        var eventFailure = catchThrowable(() -> transactions.executeWithoutResult(status -> jdbc.update("""
+                insert into session_event(session_id,sequence,run_id,type,payload_schema_version,payload)
+                values (?,1,?,'FIXTURE_EVENT',1,'{}'::jsonb)
+                """, other.id(), submitted.runId())));
+        var checkpointFailure = catchThrowable(() -> transactions.executeWithoutResult(status -> jdbc.update(
+                "update agent_run set checkpoint_sequence=2 where id=?", submitted.runId())));
+
+        // Assert
+        assertThat(eventFailure).isInstanceOf(DataAccessException.class);
+        assertThat(checkpointFailure).isInstanceOf(DataAccessException.class);
         assertThat(sessions.run(session.id(), submitted.runId()).checkpointSequence()).isEqualTo(1);
         assertThat(sessions.events(other.id(), 0, 100)).singleElement()
                 .satisfies(event -> assertThat(event.sequence()).isEqualTo(2));
@@ -228,21 +290,24 @@ class SessionPersistenceIntegrationTest {
 
     @Test
     void sameSessionEventsCannotBeUsedAsAnotherRunsInputOrCheckpoint() {
+        // Arrange
         var first = sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
         sessions.checkpoint(checkpoint(first.runId(), 0, RunStatus.SUCCEEDED));
         var second = sessions.submit(command(session, UUID.randomUUID(), "c".repeat(64)));
-        assertThat(second.inputEventSequence()).isEqualTo(3);
 
-        assertThatThrownBy(() -> transactions.executeWithoutResult(status -> jdbc.update(
-                "update agent_run set checkpoint_sequence=3 where id=?", first.runId())))
-                .isInstanceOf(DataAccessException.class);
-        assertThatThrownBy(() -> transactions.executeWithoutResult(status -> jdbc.update("""
+        // Act
+        var checkpointFailure = catchThrowable(() -> transactions.executeWithoutResult(status -> jdbc.update(
+                "update agent_run set checkpoint_sequence=3 where id=?", first.runId())));
+        var inputFailure = catchThrowable(() -> transactions.executeWithoutResult(status -> jdbc.update("""
                 insert into agent_run(id,session_id,profile_revision_id,input_event_sequence,
                                       checkpoint_sequence,status,next_action)
                 values (?,?,?,3,3,'SUCCEEDED','FIXTURE_NONE')
-                """, UUID.randomUUID(), session.id(), profile.id())))
-                .isInstanceOf(DataAccessException.class);
+                """, UUID.randomUUID(), session.id(), profile.id())));
 
+        // Assert
+        assertThat(second.inputEventSequence()).isEqualTo(3);
+        assertThat(checkpointFailure).isInstanceOf(DataAccessException.class);
+        assertThat(inputFailure).isInstanceOf(DataAccessException.class);
         assertThat(sessions.run(session.id(), first.runId()).checkpointSequence()).isEqualTo(2);
         assertThat(sessions.run(session.id(), second.runId()).checkpointSequence()).isEqualTo(3);
         assertThat(count("agent_run")).isEqualTo(2);
@@ -250,10 +315,12 @@ class SessionPersistenceIntegrationTest {
 
     @Test
     void concurrentCheckpointWritersWaitForSessionLockAndAllocateOrderedSequences() throws Exception {
+        // Arrange
         var submitted = sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
         var firstWritten = new CountDownLatch(1);
         var releaseFirst = new CountDownLatch(1);
         try (var executor = Executors.newFixedThreadPool(2)) {
+            // Act
             var first = executor.submit(() -> transactions.execute(status -> {
                 var run = sessions.checkpoint(checkpoint(submitted.runId(), 0, RunStatus.PAUSED));
                 firstWritten.countDown();
@@ -261,55 +328,73 @@ class SessionPersistenceIntegrationTest {
                 return run;
             }));
             try {
-                assertThat(firstWritten.await(5, TimeUnit.SECONDS)).isTrue();
+                await(firstWritten);
                 var second = executor.submit(() -> sessions.checkpoint(
                         checkpoint(submitted.runId(), 1, RunStatus.RUNNING)));
-                assertBlockedDatabaseWriter();
-                assertThat(second.isDone()).isFalse();
+                awaitBlockedDatabaseWriter();
+                boolean secondFinishedBeforeRelease = second.isDone();
                 releaseFirst.countDown();
-                assertThat(first.get(5, TimeUnit.SECONDS).version()).isEqualTo(1);
-                assertThat(second.get(5, TimeUnit.SECONDS).version()).isEqualTo(2);
+                var firstResult = first.get(5, TimeUnit.SECONDS);
+                var secondResult = second.get(5, TimeUnit.SECONDS);
+
+                // Assert
+                assertThat(secondFinishedBeforeRelease).isFalse();
+                assertThat(firstResult.version()).isEqualTo(1);
+                assertThat(secondResult.version()).isEqualTo(2);
+                assertThat(sessions.events(session.id(), 0, 100)).extracting(Event::sequence)
+                        .containsExactly(1L, 2L, 3L);
+                assertThat(sessions.session(session.id()).nextEventSequence()).isEqualTo(4);
             } finally {
                 releaseFirst.countDown();
             }
         }
-        assertThat(sessions.events(session.id(), 0, 100)).extracting(Event::sequence)
-                .containsExactly(1L, 2L, 3L);
-        assertThat(sessions.session(session.id()).nextEventSequence()).isEqualTo(4);
     }
 
     @Test
     void duplicateProfileRevisionCannotReplaceItsPinnedContent() {
+        // Arrange
         var replacement = new Profile(UUID.randomUUID(), profile.key(), profile.revision(),
                 Map.of("endpoint", "changed-fixture"), "f".repeat(64));
-        assertThatThrownBy(() -> sessions.install(replacement)).isInstanceOf(Conflict.class);
+
+        // Act
+        var duplicateFailure = catchThrowable(() -> sessions.install(replacement));
+        var mutationFailure = catchThrowable(() -> jdbc.update("update model_profile_revision set digest=? where id=?",
+                "f".repeat(64), profile.id()));
+
+        // Assert
+        assertThat(duplicateFailure).isInstanceOf(Conflict.class);
+        assertThat(mutationFailure).isInstanceOf(DataAccessException.class);
         assertThat(count("model_profile_revision")).isEqualTo(1);
-        assertThatThrownBy(() -> jdbc.update("update model_profile_revision set digest=? where id=?",
-                "f".repeat(64), profile.id())).isInstanceOf(DataAccessException.class);
     }
 
     @Test
     void runtimeCannotRewriteSessionRunStepOrOutboxIdentityAndStepAttemptIsUnique() {
+        // Arrange
         var submitted = sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
         var replacementProfile = new Profile(UUID.randomUUID(), profile.key(), 2,
                 Map.of("endpoint", "second-fixture"), "c".repeat(64));
         sessions.install(replacementProfile);
         var step = UUID.randomUUID();
         insertStep(step, submitted.runId(), 1);
-        assertThatThrownBy(() -> insertStep(UUID.randomUUID(), submitted.runId(), 1))
-                .isInstanceOf(DataAccessException.class);
+
+        // Act
+        var duplicateFailure = catchThrowable(() -> insertStep(UUID.randomUUID(), submitted.runId(), 1));
         insertStep(UUID.randomUUID(), submitted.runId(), 2);
+        var sessionFailure = catchThrowable(() -> jdbc.update("update agent_session set owner_subject='changed-owner' where id=?",
+                session.id()));
+        var runFailure = catchThrowable(() -> jdbc.update("update agent_run set profile_revision_id=? where id=?",
+                replacementProfile.id(), submitted.runId()));
+        var stepFailure = catchThrowable(() -> jdbc.update("update run_step set ordinal=2 where id=?", step));
+        var outboxFailure = catchThrowable(() -> jdbc.update("update outbox set event_type='REWRITTEN' where run_id=?",
+                submitted.runId()));
+
+        // Assert
+        assertThat(duplicateFailure).isInstanceOf(DataAccessException.class);
+        assertThat(sessionFailure).isInstanceOf(DataAccessException.class);
+        assertThat(runFailure).isInstanceOf(DataAccessException.class);
+        assertThat(stepFailure).isInstanceOf(DataAccessException.class);
+        assertThat(outboxFailure).isInstanceOf(DataAccessException.class);
         assertThat(count("run_step")).isEqualTo(2);
-
-        assertThatThrownBy(() -> jdbc.update("update agent_session set owner_subject='changed-owner' where id=?",
-                session.id())).isInstanceOf(DataAccessException.class);
-        assertThatThrownBy(() -> jdbc.update("update agent_run set profile_revision_id=? where id=?",
-                replacementProfile.id(), submitted.runId())).isInstanceOf(DataAccessException.class);
-        assertThatThrownBy(() -> jdbc.update("update run_step set ordinal=2 where id=?", step))
-                .isInstanceOf(DataAccessException.class);
-        assertThatThrownBy(() -> jdbc.update("update outbox set event_type='REWRITTEN' where run_id=?",
-                submitted.runId())).isInstanceOf(DataAccessException.class);
-
         assertThat(sessions.session(session.id()).ownerSubject()).isEqualTo(session.ownerSubject());
         assertThat(sessions.run(session.id(), submitted.runId()).profileRevisionId()).isEqualTo(profile.id());
         assertThat(jdbc.queryForObject("select ordinal from run_step where id=?", Long.class, step)).isEqualTo(1);
@@ -319,14 +404,19 @@ class SessionPersistenceIntegrationTest {
 
     @Test
     void outboxCannotBindAnEventToAnotherRunInTheSameSession() {
+        // Arrange
         var first = sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
         sessions.checkpoint(checkpoint(first.runId(), 0, RunStatus.SUCCEEDED));
         var second = sessions.submit(command(session, UUID.randomUUID(), "c".repeat(64)));
-        assertThatThrownBy(() -> transactions.executeWithoutResult(status -> jdbc.update("""
+
+        // Act
+        var failure = catchThrowable(() -> transactions.executeWithoutResult(status -> jdbc.update("""
                 insert into outbox(id,session_id,run_id,event_sequence,event_type,payload,status)
                 values (?,?,?,1,'FORGED_EVENT','{}'::jsonb,'PENDING')
-                """, UUID.randomUUID(), session.id(), second.runId())))
-                .isInstanceOf(DataAccessException.class);
+                """, UUID.randomUUID(), session.id(), second.runId())));
+
+        // Assert
+        assertThat(failure).isInstanceOf(DataAccessException.class);
         assertThat(count("outbox")).isEqualTo(3);
         assertThat(jdbc.queryForList("select event_sequence from outbox order by event_sequence", Long.class))
                 .containsExactly(1L, 2L, 3L);
@@ -334,13 +424,19 @@ class SessionPersistenceIntegrationTest {
 
     @Test
     void projectOrOwnerMismatchCannotSubmitIntoTheSession() {
+        // Arrange
         var wrongProject = new StartRun(session.id(), UUID.randomUUID(), profile.id(), UUID.randomUUID(),
                 session.ownerIssuer(), session.ownerSubject(), UUID.randomUUID(), "b".repeat(64), Map.of());
         var wrongOwner = new StartRun(session.id(), UUID.randomUUID(), profile.id(), session.projectId(),
                 session.ownerIssuer(), "different-owner", UUID.randomUUID(), "b".repeat(64), Map.of());
-        for (var command : new StartRun[]{wrongProject, wrongOwner}) {
-            assertThatThrownBy(() -> sessions.submit(command)).isInstanceOf(Conflict.class);
-        }
+
+        // Act
+        var projectFailure = catchThrowable(() -> sessions.submit(wrongProject));
+        var ownerFailure = catchThrowable(() -> sessions.submit(wrongOwner));
+
+        // Assert
+        assertThat(projectFailure).isInstanceOf(Conflict.class);
+        assertThat(ownerFailure).isInstanceOf(Conflict.class);
         assertThat(count("agent_run")).isZero();
         assertThat(count("command_receipt")).isZero();
     }
@@ -366,7 +462,7 @@ class SessionPersistenceIntegrationTest {
                 """, id, runId, attempt);
     }
 
-    private void assertBlockedDatabaseWriter() throws InterruptedException {
+    private void awaitBlockedDatabaseWriter() throws InterruptedException {
         var deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
         do {
             var waiting = jdbc.queryForObject("select count(*) from pg_stat_activity where datname=? "
