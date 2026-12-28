@@ -23,4 +23,4 @@ Describe what SlickFlow should do, its constraints and acceptance criteria here.
 
 The [control-plane deployment contract](control-plane-deployment.md#forgejo-deployment-authorization) defines independently pinned artifact and deployment-workflow revisions for preserving deployment.
 
-- [Performer/model declaration boundary](workflow-lifecycle.md#performer-and-model-declarations) — static reusable activity inputs, independent of runtime/model availability and execution.
+- [Performer/model declaration boundary](workflow-lifecycle.md#performer-and-model-declarations) — static reusable activity inputs and agent/inference/model selection, independent of live runtime availability and execution.

@@ -59,20 +59,26 @@ Editing or registering a new definition leaves older versions unchanged.
 
 ## Choosing a development performer
 
-Your workflow describes the development task and project-specific steps. A
-reusable development role need not know which repository or language it will work
-on until it receives an assignment. Codex and the planned durable llama.cpp agent
-are different runtime options, not separate workflow definitions for each project.
-Their supported model selections are runtime-specific; a model name is not an
-inference endpoint or permission to use a new service.
+Your workflow describes the development task, project-specific steps and expected
+results. Agent implementation, inference engine and model/profile are separate
+selections resolved through trusted configuration. The agent carries out the task
+and bounded tool loop; an inference adapter handles the chosen engine's model
+requests. Compatible replacements use the same activity contract, without adding
+product-specific commands or API formats to your workflow.
 
-When your activity's typed input contract includes a model/profile choice, keep
-that choice in the committed definition/data contract. Registration checks the
-supported declaration without executing an agent or requiring a model server.
-Actual model resolution, runs and results are future execution capabilities.
-Your project does not install a SlickFlow development application or receive
-provider private keys merely to register its workflow. Trusted tools handle any
-later authorized repository publication; human review and merge approval remain.
+Where your activity's typed input permits selection, declare the authorized
+agent/inference/model profile requirements in the committed contract. Different
+combinations have different capabilities; an unsupported combination must report
+that limitation rather than silently choose another. A selection does not provide
+an arbitrary endpoint, executable or access permission.
+
+Registration checks the supported declaration without launching an agent or
+requiring an inference service. Actual binding, compatibility checks and run/result
+handling belong to execution. Existing instances retain their versioned contract,
+and active agent runs retain their resolved bindings when configuration changes.
+Your project does not install a development application or receive provider keys
+merely to register its workflow. Trusted tools handle later authorized repository
+publication; human review and merge approval remain required.
 See the [shared performer and tool boundary](../architecture/workflow-boundaries.md#reusable-performers-and-model-selection).
 
 ## Access and responsibilities

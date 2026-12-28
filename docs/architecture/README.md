@@ -37,4 +37,4 @@ execution and worker integration remain outside that acceptance.
 
 - [Control-plane CI and publication](../user-guide/control-plane-ci.md) — native PostgreSQL/image verification, the independent source guard for main-only publication, the OpenBao publisher exchange, and shared Forgejo registry binding for release verification and hosting (#112, #135, #148).
 
-- [Reusable performers and model selection](workflow-boundaries.md#reusable-performers-and-model-selection) — project-owned development roles, alternative agent runtimes, model/profile resolution and trusted publication authority; workflow dispatch remains proposed.
+- [Reusable performers and model selection](workflow-boundaries.md#reusable-performers-and-model-selection) — project-owned development roles, independently swappable agent/inference adapters, model/profile resolution and trusted publication authority; workflow dispatch remains proposed.
