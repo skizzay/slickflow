@@ -124,3 +124,15 @@ Provisioning, collecting secrets in GitHub, model training and implementing
 workflow registration/execution are excluded from #180. Current architecture and
 consumer operating guides must distinguish proposed safeguards from implemented
 and verified behavior as delivery proceeds.
+
+## Shared development and publication boundary
+
+The [reusable performer contract](../architecture/workflow-boundaries.md#reusable-performers-and-model-selection)
+applies to this service alongside other runtime options. Projects own development
+steps; the service resolves only authorized model-profile revisions. No default
+model, Codex-only requirement or project-specific development application is added.
+When a later approved tool policy permits repository publication, trusted tool
+infrastructure obtains scoped short-lived credentials automatically and keeps
+provider keys/bootstraps outside model input. Session ownership and model choice
+still grant no GitHub write, merge or deployment authority. Existing read/edit/test
+defaults, unresolved hosting gates and one-active-run capacity remain unchanged.

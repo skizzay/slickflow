@@ -38,3 +38,5 @@ execution and worker integration remain outside that acceptance.
 - [Durable remote agent](durable-agent.md) — proposed PostgreSQL session/checkpoint schema, configurable llama.cpp profiles, authenticated API and reconciliation/resume flow (#178); owner-authorized story breakdown is tracked in the [implementation plan](../requirements/agent-implementation-plan.md).
 
 - [Agent operating contract](../requirements/agent-operating-contract.md) — #180 operating decisions and fail-closed gates for the proposed agent; development defaults accepted; hosting choices remain gated.
+
+- [Reusable performers and model selection](workflow-boundaries.md#reusable-performers-and-model-selection) — project-owned development roles, alternative agent runtimes, model/profile resolution and trusted publication authority; workflow dispatch remains proposed.

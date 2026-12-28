@@ -55,6 +55,66 @@ opaque request ID; `BranchRef` belongs to a repository plus its branch name.
 A GitHub number alone is not a global identity. Do not parse provider meaning
 from an external ID or use display URLs as credentials or authority.
 
+## Reusable performers and model selection
+
+A development activity describes work to perform, not one particular agent
+product. The project owns its task, development instructions, toolchain steps and
+verification expectations. Trusted execution supplies the assigned repository and
+work context, tools and authority. The same development capability can serve
+multiple projects without installing a project-specific agent application or
+embedding a repository name, branch convention or credential path in its role.
+Human decisions and deterministic services remain valid activity performers too.
+
+Agent runtime and model are separate choices. Codex is an existing development
+runtime used in manual sessions. A durable remote agent backed by llama.cpp is
+another planned runtime. Workflow invocation adapters for either remain proposed;
+a common role does not imply identical APIs or interchangeable model identifiers.
+Codex resolves a supported invocation model through its runtime; the durable
+service resolves an authorized administrator-configured model-profile revision.
+Callers cannot turn a model choice into an arbitrary inference URL or executable.
+
+```mermaid
+flowchart LR
+    Project["Project-owned workflow, task and development instructions"] -.-> Dispatch["Proposed trusted activity dispatch"]
+    Dispatch -.-> Codex["Codex runtime option"]
+    Dispatch -.-> Durable["Proposed durable llama.cpp agent runtime"]
+    Policy["Authorized runtime, model selection and tool policy"] -.-> Dispatch
+    Codex -.-> Result["Correlated result and verification evidence"]
+    Durable -.-> Result
+    Result -.-> Flowable["Flowable verifies result and advances its pinned workflow"]
+```
+
+The diagram shows future workflow integration, not deployed dispatch. The selected
+runtime must support the requested model/profile and activity data contract. An
+unsupported or unavailable choice reports an explicit limitation; there is no
+silent model substitution or automatic switch to a different agent runtime.
+The workflow retains its versioned declaration. At dispatch, execution records
+and pins the concrete model/profile revision where the runtime provides that
+identity. Updating a workflow or registry cannot silently change an existing
+instance's declaration or an in-progress agent run's resolved profile.
+
+Registration validates the declared activity/schema and model-selection data
+statically. It does not start Codex, contact inference, require a loaded model or
+provision an executor. Execution later resolves authorized capabilities and
+correlates results to the assigned instance/activity. Concurrent workflow instances
+remain independent even when a particular agent service's capacity budget
+serializes its runs; that budget is not a singleton-definition constraint.
+
+Publication is a separate trusted repository-tool capability. When an activity is
+authorized to propose changes, the adapter resolves the permitted repository and
+installation, obtains scoped short-lived credentials through its configured
+machine identity, and handles token expiry/revocation. Routine operations should
+not require a human to mint a new token each time. Initial machine enrollment and
+credential custody remain operating concerns. Private keys, bootstrap credentials
+and provider secrets do not belong in project instructions or model input.
+
+Neither model selection, session ownership nor a successful test grants GitHub
+write authority. Tool allowlists and current assignment authority must explicitly
+permit each effect. Initial read/edit/test capabilities do not imply publication
+permission. Publishing a commit/PR does not approve or merge it; human review and
+merge approval remain required. This boundary introduces no authoring service,
+agent installation, credential grant or automatic issue-processing loop.
+
 ## Event-driven process entry and continuation
 
 A configured ticket service emits the initial new-ticket event. After a change

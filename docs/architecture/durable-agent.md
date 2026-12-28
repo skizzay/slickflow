@@ -50,6 +50,35 @@ Untrusted job containers never receive the Docker host socket. Credential scopes
 network access, tool allowlists and execution limits are enforced outside the
 model. Model output is untrusted input, including tool names and arguments.
 
+## Development role and runtime choice
+
+This service is one implementation of a reusable agent role, not a replacement
+name for Codex or a mandatory client application in every repository. A project
+supplies its development objective, workflow steps and verification requirements;
+trusted invocation supplies workspace, correlation and authorized tools. Another
+project can use the same service with different instructions and scoped access.
+See the [shared performer boundary](workflow-boundaries.md#reusable-performers-and-model-selection).
+
+Model selection for this service means choosing an authorized configured profile,
+then retaining its immutable revision for the run. Codex's invocation model option
+is a different runtime mechanism; model identifiers are not automatically portable
+between them. Workflow adapters must report unsupported choices rather than
+silently substitute models or switch runtimes. Profile/run pinning complements
+workflow-instance version pinning; it does not replace it.
+
+A development role does not carry repository credentials. Publication, when
+explicitly authorized, uses a bounded trusted tool adapter with automatic machine
+authentication and scoped short-lived tokens. Private keys and bootstrap secrets
+remain outside project instructions/model context. Initial tool allowlists and
+operating gates still apply; documenting publication does not grant a write tool.
+Human review and merge approval are independent of agent completion evidence.
+
+The service-wide one-active-run budget is a capacity constraint on this runtime.
+It does not impose one workflow instance per definition: several independent
+instances can wait for separately authorized activity execution. Static lifecycle
+registration/activation requires no live agent service. The workflow bridge still
+waits for accepted lifecycle/execution delivery and its existing prerequisites.
+
 ## PostgreSQL ownership and logical schema
 
 Reuse the existing database with a dedicated `agent` schema, a migration owner,

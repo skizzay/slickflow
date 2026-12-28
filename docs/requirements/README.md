@@ -27,3 +27,5 @@ The [control-plane deployment contract](control-plane-deployment.md#forgejo-depl
 - [Agent implementation plan](agent-implementation-plan.md) — #180–#194 order, native dependencies, epic/story branch bases, Development linkage, mandatory validation from frozen reviewed epic code and verified merge-driven issue closure for #178; [delivery guide](../user-guide/story-delivery.md).
 
 - [Agent operating contract](agent-operating-contract.md) — #180 confirmed requirements, accepted development defaults and unresolved identity/model/hosting/tool decisions; affected capabilities remain unavailable until their gates are resolved.
+
+- [Shared development/publication boundary](agent-operating-contract.md#shared-development-and-publication-boundary) — runtime-specific profile selection and trusted credential/tool authority; existing operating gates remain in force.
