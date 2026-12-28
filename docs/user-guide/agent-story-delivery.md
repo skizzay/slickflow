@@ -1,10 +1,13 @@
-# Agent story delivery
+# Story PR delivery
 
-Implements [#181](https://github.com/skizzay/slickflow/issues/181) for
-[Epic #178](https://github.com/skizzay/slickflow/issues/178). The
-[implementation plan](../requirements/agent-implementation-plan.md) owns story
-order/dependencies; the [agent architecture](../architecture/durable-agent.md)
-remains proposed until its implementation stories deliver.
+Implemented under [#181](https://github.com/skizzay/slickflow/issues/181), this
+tooling applies to story PRs targeting any `epic/NUMBER` branch in SlickFlow.
+The native parent of the linked story determines the expected target epic.
+Each epic's approved plan owns its story order and dependencies; the
+[agent implementation plan](../requirements/agent-implementation-plan.md) is the
+plan for #178. This shared validator does not grant epic approval or satisfy a
+story dependency. Epic-to-main, release and hotfix PRs follow their separate
+[branching rules](../requirements/branching-and-versioning.md).
 
 ## Trust boundary and source selection
 
@@ -23,7 +26,8 @@ block validation, merge approval or accepted-delivery closure. The owner reviews
 the actual diff, evidence and feedback and approves the exact head/base. Intent
 to review is not approval, and neither an agent assertion nor CI output grants it.
 
-An operator independently selects the full reviewed `epic/178` commit ID from
+An operator independently selects the full reviewed commit ID of the associated
+`epic/NUMBER` branch from
 trusted review records, verifies its identity against GitHub, fetches that object
 and checks out a frozen copy in an operator-controlled directory. Do not use a
 moving branch name, a revision supplied by candidate output, or an existing
@@ -51,10 +55,15 @@ The repository's `scripts/reconcile_agent_story.py` checks live GitHub metadata
 through authenticated `gh api` calls to github.com. It never reads PR-body issue
 references as authority. A valid story PR has all of the following:
 
-- Head and base repositories are exactly skizzay/slickflow; base is `epic/178`.
-- Head is `story/ISSUE`, with one matching native Development issue link.
-- The issue has native parent #178 in this repository; the parent itself cannot
-  be a story target. Foreign, missing and ambiguous links fail closed.
+- Head and base repositories are exactly skizzay/slickflow; base is `epic/NUMBER`
+  with a positive decimal issue number and no leading zeroes or extra suffix.
+- One native Development issue link identifies the story. Its native parent is
+  in this repository and matches the target epic number exactly.
+- Head is `story/STORY` or `feature/EPIC-STORY`, with IDs matching that linked
+  story and parent. The latter is the canonical feature form; the former is used
+  by the owner-approved #178 plan. Naming does not authorize work outside a plan.
+- A parent epic cannot be its own story target. Foreign, missing, mismatched and
+  ambiguous links fail closed. The tool rejects main, hotfix and release targets.
 
 Before merge, independently record the candidate head and current reviewed epic
 base. Replace PR_NUMBER and both ACCEPTED identifiers with those exact values.
@@ -79,10 +88,12 @@ disposition and exact-pin approval are mandatory operator responsibilities.
 
 ## Advisory CI
 
-The `Agent story advisory checks` workflow runs the isolated guard tests and this
-validator on PR changes targeting `epic/178`. Copilot requests and outcomes are
+The `Story delivery advisory checks` workflow runs the isolated guard tests and
+validator on PR changes targeting `epic/*`. The validator checks the full numeric
+target and native parent relationship; the prefix filter alone grants no authority.
+Copilot requests and outcomes are
 reported separately; they do not trigger these delivery diagnostics.
-The job filters the exact repository and epic base and
+The job filters the repository and epic prefix and
 checks out the event's PR head explicitly. It has read-only contents/issues/PR
 permissions, no closure mode, no persistent checkout credentials and no deployment
 secrets. It does not execute PR code with write credentials. Its name, test result
@@ -120,7 +131,7 @@ PR_NUMBER and both ACCEPTED identifiers with the reviewed delivery values:
 python3 "TRUSTED_DIRECTORY/scripts/reconcile_agent_story.py" PR_NUMBER --close --accepted-head ACCEPTED_HEAD --accepted-base ACCEPTED_BASE
 ```
 
-Only this explicit mode has a write operation. It repeats native linkage/review
+Only this explicit mode has a write operation. It repeats native identity
 validation and requires a non-draft MERGED PR, merge time, a non-bot user merger,
 the accepted PR head and a merge commit whose first parent is the accepted base.
 The invocation attests human-reviewed delivery, acceptance and disposition of
@@ -149,33 +160,42 @@ leave the child open and require review.
 
 ## Bootstrap and activation limits
 
-Before #181 merges, the reviewed epic does not yet contain this validator. Do not
-execute candidate code and describe its result as trusted epic validation.
+An epic must contain the validator and workflow in its own reviewed source before
+the installed procedure is available there. General branch support does not
+install or activate tooling on other epic branches. #181 supplies the initial
+installation in #178; other epics inherit reviewed tooling through normal main
+integration or separately approved propagation. No unrelated branch is modified
+by this change.
+
+When an epic's reviewed source lacks this validator, do not execute candidate code
+and describe its result as trusted epic validation.
 Bootstrap requires manual verification with the trusted GitHub interface/API:
 inspect the exact repository/head/base pins, native Development PR link and parent,
 reported Copilot request outcome, executed checks, feedback disposition
 and delivered acceptance. Compare the candidate diff with the independently
 reviewed epic base and review the validator itself. Record those facts and obtain
-explicit human bootstrap approval for the exact #181 head/base before merging.
+explicit human bootstrap approval for the exact installation head/base before merging.
 This one-time manual source-installation review is not approval to skip future
 operator checks or to change the epic-only branch flow.
 
 After that approved merge, verify its parents and selected source identity, then
 select the now-reviewed epic revision in a new frozen operator checkout. Perform
-#181's closure through that reviewed source with accepted head/base pins. Subsequent
+the installation story's closure through that reviewed source with accepted head/base pins. Subsequent
 story merges and closures use the installed, independently reviewed epic code;
 there is no recurring candidate self-validation exception.
 
 No automatic issue-closure service is activated by this change. The explicit
 command is the delivered reconciliation path for nondefault-base merges, including
 bootstrap. Operator verification remains required after each story merge. The
-final Epic #178 follows its separate human-approved epic-to-main integration gate.
+final epic PR follows its separate human-approved epic-to-main integration gate.
 
 ## Verification
 
 The isolated Python suite exercises wrong/foreign targets, missing/ambiguous native
 links, non-blocking Copilot states, exact acceptance pins, closed-unmerged PRs, changed
 evidence, expected pre-merge pins, merge/squash delivery and idempotent closure.
+Fixtures cover multiple epics, both supported story branch forms, wrong parents,
+malformed targets and rejection of non-story routes and parent-issue closure.
 It executes all three documented commands in a disposable Git repository with a
 fake GitHub boundary. A tampered candidate script is committed separately; the
 frozen reviewed worktree still executes the original source for both validation

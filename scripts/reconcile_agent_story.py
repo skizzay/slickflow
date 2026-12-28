@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate an Epic #178 story PR; explicitly reconcile accepted merged delivery."""
+"""Validate a story PR against its native parent epic and reconcile accepted delivery."""
 
 import argparse
 import json
@@ -9,8 +9,6 @@ import sys
 
 
 REPOSITORY = "skizzay/slickflow"
-EPIC = 178
-BASE = "epic/178"
 QUERY = """
 query($number: Int!) {
   repository(owner: "skizzay", name: "slickflow") {
@@ -52,24 +50,28 @@ def read_pull_request(number, api):
 
 
 def validate(pr):
+    target = re.fullmatch(r"epic/([1-9][0-9]*)", pr["baseRefName"])
     if (pr["baseRepository"]["nameWithOwner"] != REPOSITORY
             or not pr["headRepository"]
             or pr["headRepository"]["nameWithOwner"] != REPOSITORY
-            or pr["baseRefName"] != BASE):
-        raise ValueError("PR must originate in skizzay/slickflow and target its epic/178 branch")
-    match = re.fullmatch(r"story/([1-9][0-9]*)", pr["headRefName"])
-    if not match or int(match[1]) == EPIC:
-        raise ValueError("PR head must identify one child story")
+            or not target):
+        raise ValueError("PR must originate in skizzay/slickflow and target an epic/NUMBER branch")
     links = pr["closingIssuesReferences"]
     if links["totalCount"] != 1 or len(links["nodes"]) != 1:
         raise ValueError("exactly one native Development issue link is required")
     issue = links["nodes"][0]
     parent = issue["parent"]
-    if (issue["number"] != int(match[1])
-            or issue["repository"]["nameWithOwner"] != REPOSITORY
-            or not parent or parent["number"] != EPIC
+    if (issue["repository"]["nameWithOwner"] != REPOSITORY
+            or not parent or parent["number"] != int(target[1])
+            or issue["number"] == parent["number"]
             or parent["repository"]["nameWithOwner"] != REPOSITORY):
-        raise ValueError("linked issue must match the branch and native Epic #178 parent")
+        raise ValueError("linked story's native parent must match the target epic in this repository")
+    allowed_heads = {
+        f"story/{issue['number']}",
+        f"feature/{parent['number']}-{issue['number']}",
+    }
+    if pr["headRefName"] not in allowed_heads:
+        raise ValueError("PR head must identify the linked story and its parent epic")
     if pr["state"] not in {"OPEN", "CLOSED", "MERGED"}:
         raise ValueError("unknown PR state")
     if pr["state"] != "MERGED" and issue["state"] != "OPEN":
@@ -98,7 +100,7 @@ def reconcile(number, *, close=False, accepted_head=None, accepted_base=None,
                 or pr["baseRefOid"] != expected_base):
             raise ValueError("ready PR does not match the expected pre-merge head/base pins")
     result = {
-        "repository": REPOSITORY, "epic": EPIC, "issue": issue["number"],
+        "repository": REPOSITORY, "epic": issue["parent"]["number"], "issue": issue["number"],
         "pr": number, "head": pr["headRefOid"], "base": pr["baseRefName"],
         "base_commit": pr["baseRefOid"],
         "state": pr["state"], "action": "validated",

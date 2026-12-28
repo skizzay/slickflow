@@ -2,7 +2,7 @@
 
 Instructions for people setting up and using SlickFlow belong here.
 
-- [Agent story delivery](agent-story-delivery.md) — #181 native Development linkage, advisory CI, mandatory validation from frozen reviewed epic code, human review authority and explicit accepted-merge child issue reconciliation.
+- [Story PR delivery](agent-story-delivery.md) — repository-wide story-to-epic validation for `epic/*`, native Development linkage, advisory CI, frozen reviewed-source checks, human review authority and accepted-merge child issue reconciliation (#181).
 
 Planned topics: installation, connecting a repository, approving work, following execution and reviewing results. Further setup instructions will be added as those capabilities become available.
 

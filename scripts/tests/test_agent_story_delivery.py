@@ -67,10 +67,10 @@ class FakeGitHub:
         self.calls.append(args)
         if args[0] == "graphql":
             return {"data": {"repository": {"pullRequest": copy.deepcopy(self.pr)}}}
-        if args[0] == "repos/skizzay/slickflow/issues/181":
-            issue = self.pr["closingIssuesReferences"]["nodes"][0]
+        issue = self.pr["closingIssuesReferences"]["nodes"][0]
+        if args[0] == f"repos/{delivery.REPOSITORY}/issues/{issue['number']}":
             issue.update(state="CLOSED", stateReason="COMPLETED")
-            return {"number": 181, "state": "closed", "state_reason": "completed"}
+            return {"number": issue["number"], "state": "closed", "state_reason": "completed"}
         raise AssertionError(f"unexpected API operation {args[0]}")
 
     @property
@@ -107,6 +107,56 @@ class AgentStoryDeliveryTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     delivery.reconcile(201, expected_head=HEAD, expected_base=BASE, api=api)
                 self.assertFalse(api.writes)
+
+    def test_story_and_feature_branches_validate_and_close_for_their_native_epics(self):
+        for epic, story in ((178, 181), (129, 301), (130, 302), (9001, 9002)):
+            for head in (f"story/{story}", f"feature/{epic}-{story}"):
+                with self.subTest(epic=epic, head=head):
+                    pr = merged_pull_request()
+                    pr.update(headRefName=head, baseRefName=f"epic/{epic}")
+                    issue = pr["closingIssuesReferences"]["nodes"][0]
+                    issue.update(id=f"issue-{story}", number=story)
+                    issue["parent"]["number"] = epic
+                    open_pr = copy.deepcopy(pr)
+                    open_pr.update(state="OPEN", baseRefOid=BASE, mergedAt=None,
+                                   mergedBy=None, mergeCommit=None)
+                    ready = delivery.reconcile(201, expected_head=HEAD, expected_base=BASE,
+                                               api=FakeGitHub(open_pr))
+                    self.assertEqual((ready["epic"], ready["issue"]), (epic, story))
+                    api = FakeGitHub(pr)
+                    result = delivery.reconcile(201, api=api)
+                    self.assertEqual((result["epic"], result["issue"]), (epic, story))
+                    self.assertFalse(api.writes)
+                    result = self.close(api)
+                    self.assertEqual(result["action"], "closed")
+                    self.assertEqual(api.writes[0][0], f"repos/{delivery.REPOSITORY}/issues/{story}")
+                    self.assertNotEqual(story, result["epic"])
+
+    def test_wrong_epic_malformed_targets_and_non_story_routes_cannot_close(self):
+        for target in ("main", "epic/129", "epic/0", "epic/0178", "epic/text",
+                       "epic/178/nested", "Epic/178", "epic/178 ", "hotfix/178", "release/178"):
+            with self.subTest(target=target):
+                pr = merged_pull_request()
+                pr["baseRefName"] = target
+                api = FakeGitHub(pr)
+                with self.assertRaises(ValueError):
+                    self.close(api)
+                self.assertFalse(api.writes)
+        for head in ("feature/129-181", "feature/178-182", "story/181/extra", "epic/178"):
+            with self.subTest(head=head):
+                pr = merged_pull_request()
+                pr["headRefName"] = head
+                api = FakeGitHub(pr)
+                with self.assertRaises(ValueError):
+                    self.close(api)
+                self.assertFalse(api.writes)
+        pr = merged_pull_request()
+        pr.update(headRefName="story/181", baseRefName="epic/181")
+        pr["closingIssuesReferences"]["nodes"][0]["parent"]["number"] = 181
+        api = FakeGitHub(pr)
+        with self.assertRaises(ValueError):
+            self.close(api)
+        self.assertFalse(api.writes)
 
     def test_foreign_base_head_issue_parent_and_ambiguous_links_fail_closed(self):
         mutations = [
@@ -366,13 +416,15 @@ else:
         self.assertNotIn(": write", source)
         self.assertNotIn("--close", source)
         self.assertIn("persist-credentials: false", source)
-        self.assertIn("name: Agent story advisory checks", source)
-        self.assertIn("name: Advisory agent story diagnostics", source)
+        self.assertIn("name: Story delivery advisory checks", source)
+        self.assertIn("name: Advisory story diagnostics", source)
+        self.assertIn("branches: ['epic/*']", source)
+        self.assertNotIn("epic/178", source)
         self.assertNotIn("pull_request_review", source)
         self.assertNotIn("review_requested", source)
         self.assertNotIn("review_request_removed", source)
         self.assertIn("if: github.repository == 'skizzay/slickflow' && "
-                      "github.event.pull_request.base.ref == 'epic/178'", source)
+                      "startsWith(github.event.pull_request.base.ref, 'epic/')", source)
         self.assertIn("ref: ${{ github.event.pull_request.head.sha }}", source)
         commands = re.findall(r"^        run: (.*)$", source, re.MULTILINE)
         self.assertEqual(len(commands), 2)

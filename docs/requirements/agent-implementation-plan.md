@@ -29,6 +29,11 @@ report that fallback. Request Copilot review when marking ready and verify the
 request or report unavailability. Copilot is non-blocking under the owner's
 explicit instruction; retain required human review and exact-head/base merge approval.
 
+The [shared delivery validator](../user-guide/agent-story-delivery.md) supports
+all SlickFlow story-to-epic PRs by matching the story's native parent to its target.
+This plan still fixes #178's story PRs to `epic/178`; generic tooling does not
+change its scope, dependencies or approval gates or activate other Epics.
+
 ## Order and dependencies
 
 The table is a deterministic recommended implementation order. A story is eligible

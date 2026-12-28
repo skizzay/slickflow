@@ -4,6 +4,7 @@ Describe what SlickFlow should do, its constraints and acceptance criteria here.
 
 - [Roadmap](roadmap.md) — three goal Epics: main-release workflow-free control plane (#128, with workflow-free startup in #134 and live acceptance still separate), registration lifecycle (#129), then execution/next-step triggers (#130); owner review precedes stories for each Epic.
 - [Staged review and feedback](review-and-feedback.md) — proposed QA, specialist-agent and human gates, a separate feedback store and governed skill improvement (#100).
+- [Story PR delivery](../user-guide/agent-story-delivery.md) — shared native-parent validation for numeric epic branches, supported story/feature naming, advisory CI and human-approved closure (#181).
 - [Main-only GitFlow and semantic versions](branching-and-versioning.md) — owner-directed default main/epic/story bases and explicit overrides (#133); main protection and human merge policy (#142); approved initial v0.1.0/main release identity and separate approval contract; broader release-staging and hotfix automation remains proposed (#100).
 - [Roadmap consolidation record](../research/roadmap-reset-2026-11-26.md) — historical issue map; earlier Foundation/Planning/Execution and other trackers are superseded, not additional active Epics.
 

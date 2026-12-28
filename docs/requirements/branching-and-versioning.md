@@ -26,6 +26,12 @@ from reviewed main; story branches start from the associated epic. Every PR
 returns to its base: story to epic, final epic to main. Verify the actual source
 revision and target instead of assuming that a similarly named branch is correct.
 
+[Shared story delivery tooling](../user-guide/agent-story-delivery.md) validates
+story PRs targeting any numeric epic branch against their native parent issue.
+It recognizes the canonical feature form and the story form used by the approved
+#178 plan. The applicable plan still owns naming, prerequisites and approval;
+epic-to-main, release and hotfix PRs retain their separate rules.
+
 Explicit instructions can override the default for an identified edge case, such
 as an integration synchronization, documentation-only route or separately approved
 hotfix/release-staging flow. Record the instruction and actual base/target in the
