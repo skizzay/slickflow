@@ -182,6 +182,22 @@ Delivery identity and business correlation are distinct. No instance authority o
 approval can be manufactured from an incoming label or activity result. A human
 approval wait requires independently authenticated human evidence during execution.
 
+## Performer and model declarations
+
+A declared development capability is reusable across repositories and agent
+runtimes. It does not require Codex or a project-specific development client.
+Project-owned typed activity data may express a requested model or model profile
+when relevant to that activity; model-free services and human activities remain
+valid. This does not add a universal model field or choose a serialized executor
+protocol. The supported schema/resource rules still govern validation.
+
+Registration validates these declarations and retains their exact versioned
+content. It does not resolve a live runtime, qualify a model, read publication
+credentials or require an executor to be available. Concrete runtime/model-profile
+resolution and per-run pinning belong to execution. No durable-agent deployment
+or workflow execution milestone is a prerequisite for lifecycle acceptance.
+See the [performer boundary](../architecture/workflow-boundaries.md#reusable-performers-and-model-selection).
+
 ## Identity and immutable registration
 
 The server assigns an opaque UUID to a version and records the repository,

@@ -57,6 +57,24 @@ not a moving branch head or an arbitrary upload URL. The retained version record
 both provenance (where the definition came from) and a digest (the exact bytes).
 Editing or registering a new definition leaves older versions unchanged.
 
+## Choosing a development performer
+
+Your workflow describes the development task and project-specific steps. A
+reusable development role need not know which repository or language it will work
+on until it receives an assignment. Codex and the planned durable llama.cpp agent
+are different runtime options, not separate workflow definitions for each project.
+Their supported model selections are runtime-specific; a model name is not an
+inference endpoint or permission to use a new service.
+
+When your activity's typed input contract includes a model/profile choice, keep
+that choice in the committed definition/data contract. Registration checks the
+supported declaration without executing an agent or requiring a model server.
+Actual model resolution, runs and results are future execution capabilities.
+Your project does not install a SlickFlow development application or receive
+provider private keys merely to register its workflow. Trusted tools handle any
+later authorized repository publication; human review and merge approval remain.
+See the [shared performer and tool boundary](../architecture/workflow-boundaries.md#reusable-performers-and-model-selection).
+
 ## Access and responsibilities
 
 The operator enrolls the repository, trusted definition ref and repository-scoped
