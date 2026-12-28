@@ -29,8 +29,9 @@ report that fallback. Request Copilot review when marking ready and verify the
 request or report unavailability. Copilot is non-blocking under the owner's
 explicit instruction; retain required human review and exact-head/base merge approval.
 
-The [shared delivery validator](../user-guide/agent-story-delivery.md) supports
-all SlickFlow story-to-epic PRs by matching the story's native parent to its target.
+The [reusable delivery adapter](../user-guide/story-delivery.md), invoked with
+SlickFlow's explicit project arguments, supports its story-to-epic PRs by matching
+the story's native parent to its target.
 This plan still fixes #178's story PRs to `epic/178`; generic tooling does not
 change its scope, dependencies or approval gates or activate other Epics.
 
@@ -113,7 +114,7 @@ flowchart TD
 
 GitHub closing keywords are not sufficient for PRs targeting a nondefault branch.
 See [GitHub's linking rules](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue).
-#181 provides [advisory CI, mandatory trusted-operator validation and explicit delivery reconciliation](../user-guide/agent-story-delivery.md).
+#181 provides [advisory CI, mandatory trusted-operator validation and explicit delivery reconciliation](../user-guide/story-delivery.md).
 The owner selected advisory CI on 2026-12-27. Before every merge and closure,
 operators select frozen, independently reviewed epic code; candidate scripts, tests
 and workflow checks cannot authorize their own delivery. Pre-merge validation

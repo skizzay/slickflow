@@ -7,7 +7,7 @@ The [operating contract](../requirements/agent-operating-contract.md) records
 confirmed requirements, accepted development defaults and unresolved owner inputs.
 This guide specifies a proposed architecture, not existing endpoints, tables,
 deployment instructions or evidence of recovery. The Epic owns acceptance and
-scope decisions. [Story delivery tooling](../user-guide/agent-story-delivery.md)
+scope decisions. [Story delivery tooling](../user-guide/story-delivery.md)
 uses advisory CI and mandatory operator validation from frozen reviewed epic code
 to check native PR links and explicitly reconcile accepted merged child delivery;
 it does not implement the proposed agent runtime. Repository documentation does

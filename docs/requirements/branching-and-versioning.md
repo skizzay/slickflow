@@ -26,8 +26,9 @@ from reviewed main; story branches start from the associated epic. Every PR
 returns to its base: story to epic, final epic to main. Verify the actual source
 revision and target instead of assuming that a similarly named branch is correct.
 
-[Shared story delivery tooling](../user-guide/agent-story-delivery.md) validates
-story PRs targeting any numeric epic branch against their native parent issue.
+[SlickFlow's delivery invocation](../user-guide/story-delivery.md) supplies the
+reusable adapter with repository and branch-template arguments to validate story
+PRs targeting numeric epic branches against their native parent issue.
 It recognizes the canonical feature form and the story form used by the approved
 #178 plan. The applicable plan still owns naming, prerequisites and approval;
 epic-to-main, release and hotfix PRs retain their separate rules.

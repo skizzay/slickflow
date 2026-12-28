@@ -1,13 +1,47 @@
-# Story PR delivery
+# Project-configured GitHub delivery
 
-Implemented under [#181](https://github.com/skizzay/slickflow/issues/181), this
-tooling applies to story PRs targeting any `epic/NUMBER` branch in SlickFlow.
-The native parent of the linked story determines the expected target epic.
-Each epic's approved plan owns its story order and dependencies; the
+Implemented under [#181](https://github.com/skizzay/slickflow/issues/181),
+`scripts/reconcile_delivery.py` is a reusable GitHub.com adapter. It validates
+one PR's linked-issue delivery against explicit project arguments and can
+reconcile accepted closure. It contains no repository, epic or branch-convention
+defaults. It does not sequence a workflow or make agent control decisions.
+
+SlickFlow invokes it through `.github/workflows/story-delivery.yaml` with its own
+repository and branch templates. That profile applies to any `epic/NUMBER` target
+and derives the expected branch from the linked issue's native parent.
+Each epic's approved plan owns story order and dependencies; the
 [agent implementation plan](../requirements/agent-implementation-plan.md) is the
 plan for #178. This shared validator does not grant epic approval or satisfy a
 story dependency. Epic-to-main, release and hotfix PRs follow their separate
 [branching rules](../requirements/branching-and-versioning.md).
+
+## Generic tool arguments and SlickFlow profile
+
+Arguments come from trusted, reviewed project/workflow configuration. For the
+mandatory operator path, review both the selected source and its arguments;
+candidate output or model-generated arguments cannot grant authority. The generic
+tool validates GitHub facts and supplied constraints. The caller owns review
+requirements, activity order, authorization and decisions about when to invoke it.
+Record the exact project arguments with the commit-pin approval and reuse that
+approved policy for closure. Changed arguments require fresh policy review; the
+stateless adapter does not independently authenticate configuration provenance.
+
+| Argument | Generic behavior | SlickFlow invocation |
+|---|---|---|
+| `--repository` | Required GitHub.com owner/name; all reads and issue writes are bound to it | `skizzay/slickflow` |
+| `--base-branch-template` | Required exact literal or template using `{issue}` and `{parent}` | `epic/{parent}` |
+| `--head-branch-template` | Repeat for allowed alternatives; omitted means no naming constraint | `story/{issue}` and `feature/{parent}-{issue}` |
+| `--allow-fork-head` | Default denies a different head repository; explicit flag permits GitHub fork PR heads | Omitted: same repository required |
+| `--require-user-merger` | Default imposes no merger-account-type rule; flag requires GitHub's User type | Supplied; actual human approval remains independently required |
+
+Templates perform literal token substitution, not code evaluation. Unknown fields,
+format expressions and malformed configuration fail before GitHub access. A
+`{parent}` token requires a native parent in the configured repository; literal
+targets such as `main` need no parent when head templates do not use that token.
+The native link must always identify exactly one issue in the configured repository.
+Explicit closure always requires verified merged state and exact accepted commit
+pins; these requirements cannot be disabled by project arguments. Providers other
+than GitHub.com and multi-issue delivery are outside this adapter's current scope.
 
 ## Trust boundary and source selection
 
@@ -51,7 +85,7 @@ a newly merged tool revision. A tool update needs its own review before selectio
 
 ## Mandatory pre-merge operator validation
 
-The repository's `scripts/reconcile_agent_story.py` checks live GitHub metadata
+With SlickFlow's arguments, `scripts/reconcile_delivery.py` checks live GitHub metadata
 through authenticated `gh api` calls to github.com. It never reads PR-body issue
 references as authority. A valid story PR has all of the following:
 
@@ -70,7 +104,7 @@ base. Replace PR_NUMBER and both ACCEPTED identifiers with those exact values.
 Use the frozen reviewed source, not the script in the PR workspace:
 
 ```sh
-python3 "TRUSTED_DIRECTORY/scripts/reconcile_agent_story.py" PR_NUMBER --expected-head ACCEPTED_HEAD --expected-base ACCEPTED_BASE
+python3 "TRUSTED_DIRECTORY/scripts/reconcile_delivery.py" PR_NUMBER --repository skizzay/slickflow --base-branch-template 'epic/{parent}' --head-branch-template 'story/{issue}' --head-branch-template 'feature/{parent}-{issue}' --require-user-merger --expected-head ACCEPTED_HEAD --expected-base ACCEPTED_BASE
 ```
 
 This pinned invocation is read-only and requires an open, ready PR matching both
@@ -88,7 +122,7 @@ disposition and exact-pin approval are mandatory operator responsibilities.
 
 ## Advisory CI
 
-The `Story delivery advisory checks` workflow runs the isolated guard tests and
+The `Story delivery advisory checks` workflow runs the isolated adapter tests and
 validator on PR changes targeting `epic/*`. The validator checks the full numeric
 target and native parent relationship; the prefix filter alone grants no authority.
 Copilot requests and outcomes are
@@ -128,12 +162,13 @@ Use the same frozen reviewed validator source selected before merge. Replace
 PR_NUMBER and both ACCEPTED identifiers with the reviewed delivery values:
 
 ```sh
-python3 "TRUSTED_DIRECTORY/scripts/reconcile_agent_story.py" PR_NUMBER --close --accepted-head ACCEPTED_HEAD --accepted-base ACCEPTED_BASE
+python3 "TRUSTED_DIRECTORY/scripts/reconcile_delivery.py" PR_NUMBER --repository skizzay/slickflow --base-branch-template 'epic/{parent}' --head-branch-template 'story/{issue}' --head-branch-template 'feature/{parent}-{issue}' --require-user-merger --close --accepted-head ACCEPTED_HEAD --accepted-base ACCEPTED_BASE
 ```
 
-Only this explicit mode has a write operation. It repeats native identity
-validation and requires a non-draft MERGED PR, merge time, a non-bot user merger,
+Only this explicit mode has a write operation. It repeats native identity and
+configured-policy validation and requires a non-draft MERGED PR, merge time,
 the accepted PR head and a merge commit whose first parent is the accepted base.
+SlickFlow additionally supplies the user-merger constraint through its arguments.
 The invocation attests human-reviewed delivery, acceptance and disposition of
 feedback. A pending, stale, dismissed, completed or unavailable Copilot review
 neither authorizes nor blocks closure. The tool cannot independently establish
@@ -189,6 +224,16 @@ command is the delivered reconciliation path for nondefault-base merges, includi
 bootstrap. Operator verification remains required after each story merge. The
 final epic PR follows its separate human-approved epic-to-main integration gate.
 
+## Another project's invocation
+
+A project targeting `main` with `work/ISSUE` heads supplies its own arguments.
+This profile has no parent hierarchy and does not inherit SlickFlow's branch or
+merger rules. Its caller still supplies trusted source, authority and reviewed pins.
+
+```sh
+python3 "TRUSTED_DIRECTORY/scripts/reconcile_delivery.py" PR_NUMBER --repository example/widgets --base-branch-template main --head-branch-template 'work/{issue}' --expected-head ACCEPTED_HEAD --expected-base ACCEPTED_BASE
+```
+
 ## Verification
 
 The isolated Python suite exercises wrong/foreign targets, missing/ambiguous native
@@ -196,10 +241,12 @@ links, non-blocking Copilot states, exact acceptance pins, closed-unmerged PRs, 
 evidence, expected pre-merge pins, merge/squash delivery and idempotent closure.
 Fixtures cover multiple epics, both supported story branch forms, wrong parents,
 malformed targets and rejection of non-story routes and parent-issue closure.
-It executes all three documented commands in a disposable Git repository with a
+It executes all four documented commands in a disposable Git repository with a
 fake GitHub boundary. A tampered candidate script is committed separately; the
 frozen reviewed worktree still executes the original source for both validation
 and closure. No network or live mutation is used. This tests source isolation,
 not whether a human actually reviewed or approved a revision. The workflow's exact
 diagnostic command is also executed with a shell-injection fixture and read-only
-permission checks.
+permission checks. Its parsed policy is checked against the documented SlickFlow
+operator commands. Separate-project fixtures verify repository query/write scoping,
+literal main targets, optional parent/head naming, fork opt-in and merger policy.

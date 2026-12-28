@@ -25,9 +25,9 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - name: Test delivery guards
-        run: python3 -m unittest discover -s scripts/tests -p test_agent_story_delivery.py -v
+        run: python3 -m unittest discover -s scripts/tests -p test_delivery.py -v
       - name: Diagnose native linkage and target (advisory)
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: python3 scripts/reconcile_agent_story.py "$PR_NUMBER"
+        run: python3 scripts/reconcile_delivery.py "$PR_NUMBER" --repository skizzay/slickflow --base-branch-template 'epic/{parent}' --head-branch-template 'story/{issue}' --head-branch-template 'feature/{parent}-{issue}' --require-user-merger
