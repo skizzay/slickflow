@@ -2,12 +2,18 @@ package ai.slickflow.agent.config;
 
 import ai.slickflow.agent.AgentApplication;
 import ai.slickflow.agent.AgentDatabaseMigrator;
+import ai.slickflow.agent.model.application.DisabledModels;
+import ai.slickflow.agent.model.application.ModelService;
+import ai.slickflow.agent.model.application.port.in.Models;
+import ai.slickflow.agent.model.domain.ModelFailure;
+import ai.slickflow.agent.model.domain.ModelFailure.Code;
 import com.zaxxer.hikari.HikariDataSource;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.sql.DriverManager;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -79,11 +85,12 @@ class AgentBootstrapIntegrationTest {
 
     private void migrate() { AgentDatabaseMigrator.migrate(owner, url, runtimeRole); }
 
-    private ConfigurableApplicationContext start(String role, boolean http) {
+    private ConfigurableApplicationContext start(String role, boolean http, String... extra) {
         var arguments = new ArrayList<>(List.of("--slickflow.agent.database.url=" + url,
                 "--slickflow.agent.database.username=" + role,
                 "--slickflow.agent.database.password=" + FIXTURE_PASSWORD,
                 "--logging.level.root=ERROR"));
+        arguments.addAll(List.of(extra));
         if (http) arguments.add("--server.port=0");
         return new SpringApplicationBuilder(AgentApplication.class)
                 .web(http ? WebApplicationType.REACTIVE : WebApplicationType.NONE)
@@ -108,7 +115,7 @@ class AgentBootstrapIntegrationTest {
         assertThat(first).containsEntry("poolSize", 4).containsEntry("schema", "agent")
                 .containsEntry("flywayEnabled", "false").containsEntry("address", "127.0.0.1")
                 .containsEntry("port", "8081").containsEntry("exposedEndpoints", "health")
-                .containsEntry("runCount", 0);
+                .containsEntry("runCount", 0).containsEntry("modelsDisabled", true);
         assertThat(restarted).isEqualTo(first);
         assertThat(tableCount).isEqualTo(8);
         assertThat(migrationCount).isEqualTo(1);
@@ -263,11 +270,50 @@ class AgentBootstrapIntegrationTest {
         }
     }
 
+    @Test
+    void explicitlyEnabledRegistryImportsWithoutQualifyingOrCallingInference() throws Exception {
+        // Arrange
+        migrate();
+        var path = Path.of(getClass().getResource("/model/trusted-registry-fixture.yaml").toURI()).toString();
+
+        // Act
+        try (var context = start(runtimeRole, false, "--slickflow.agent.models.enabled=true",
+                "--slickflow.agent.models.registry-path=" + path)) {
+            var models = context.getBean(Models.class);
+            var failure = catchThrowable(() -> models.resolve(UUID.fromString("00000000-0000-0000-0000-000000000183")));
+            var imported = admin.queryForObject("select count(*) from agent.model_profile_revision", Integer.class);
+
+            // Assert
+            assertThat(models).isInstanceOf(ModelService.class);
+            assertThat(imported).isEqualTo(1);
+            assertThat(failure).isInstanceOf(ModelFailure.class);
+            assertThat(((ModelFailure) failure).code())
+                    .isEqualTo(Code.UNQUALIFIED);
+        }
+    }
+
+    @Test
+    void invalidRuntimePrivilegesBlockRegistryWritesBeforeImportInitialization() throws Exception {
+        // Arrange
+        migrate();
+        admin.execute("grant update on agent.model_profile_revision to " + runtimeRole);
+        var path = Path.of(getClass().getResource("/model/trusted-registry-fixture.yaml").toURI()).toString();
+
+        // Act
+        var failure = catchThrowable(() -> start(runtimeRole, false, "--slickflow.agent.models.enabled=true",
+                "--slickflow.agent.models.registry-path=" + path));
+
+        // Assert
+        assertThat(failure).isInstanceOf(RuntimeException.class);
+        assertThat(admin.queryForObject("select count(*) from agent.model_profile_revision", Integer.class)).isZero();
+    }
+
     private Map<String, Object> runtimeSnapshot() {
         try (var context = start(runtimeRole, false)) {
             var pool = context.getBean(HikariDataSource.class);
             var environment = context.getEnvironment();
-            return Map.of("poolSize", pool.getMaximumPoolSize(), "schema", pool.getSchema(),
+            return Map.of("modelsDisabled", context.getBean(Models.class) instanceof DisabledModels,
+                    "poolSize", pool.getMaximumPoolSize(), "schema", pool.getSchema(),
                     "flywayEnabled", environment.getProperty("spring.flyway.enabled"),
                     "address", environment.getProperty("server.address"), "port", environment.getProperty("server.port"),
                     "exposedEndpoints", environment.getProperty("management.endpoints.web.exposure.include"),

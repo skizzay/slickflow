@@ -68,5 +68,6 @@ child stories; the [implementation plan](../requirements/agent-implementation-pl
 records dependencies and branch/merge gates. The agent owns its bounded conversation/tool loop;
 Flowable retains workflow sequencing and existing approval/worker safeguards.
 The separate `agent-service` module implements only the #182 durable-storage and
-health foundation; model loading, remote user APIs and execution remain proposed.
+health foundation, plus #183's disabled-by-default model registry and bounded
+inference port. Live qualification, remote user APIs and run execution remain gated.
 See the [foundation guide](../user-guide/agent-persistence.md). No deployment is authorized.

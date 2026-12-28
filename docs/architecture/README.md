@@ -35,8 +35,10 @@ execution and worker integration remain outside that acceptance.
 
 - [Control-plane CI and publication](../user-guide/control-plane-ci.md) — native PostgreSQL/image verification, the independent source guard for main-only publication, the OpenBao publisher exchange, and shared Forgejo registry binding for release verification and hosting (#112, #135, #148).
 
-- [Durable remote agent](durable-agent.md) — implemented independent agent-service storage foundation (#182), with [session/run state charts and transition events](durable-agent.md#session-and-run-state-charts); configurable llama.cpp profiles, authenticated API and reconciliation/resume flow remain proposed (#178); owner-authorized story breakdown is tracked in the [implementation plan](../requirements/agent-implementation-plan.md).
+- [Durable remote agent](durable-agent.md) — implemented independent agent-service storage foundation (#182), with [session/run state charts and transition events](durable-agent.md#session-and-run-state-charts); model-profile/inference foundations (#183) are disabled by default; authenticated API and reconciliation/resume remain proposed (#178); owner-authorized story breakdown is tracked in the [implementation plan](../requirements/agent-implementation-plan.md).
 
 - [Agent operating contract](../requirements/agent-operating-contract.md) — #180 operating decisions and fail-closed gates for the proposed agent; development defaults accepted; hosting choices remain gated.
 
 - [Reusable performers and model selection](workflow-boundaries.md#reusable-performers-and-model-selection) — project-owned development roles, alternative agent runtimes, model/profile resolution and trusted publication authority; workflow dispatch remains proposed.
+
+- [Agent model profiles and inference](../user-guide/agent-model-profiles.md) — trusted YAML, immutable revision/manifest matching, bounded provider requests and opt-in qualification evidence (#183); no live model selected.

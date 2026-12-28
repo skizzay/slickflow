@@ -1,0 +1,33 @@
+# Test-only deployment configuration. No live model is selected or qualified.
+endpoints:
+  fixture: https://127.0.0.1:8443
+profiles:
+  - id: "00000000-0000-0000-0000-000000000183"
+    key: fixture
+    revision: 1
+    endpointAlias: fixture
+    identity:
+      servedModel: fixture-model
+      ggufSha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      quantization: Q4_K_M
+      adapterSha256: []
+      llamaBuild: fixture-build
+      chatTemplateSha256: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+      toolAdapterVersion: openai-chat-v1
+    limits:
+      contextTokens: 4096
+      maxOutputTokens: 128
+      maxRequestBytes: 65536
+      maxResponseBytes: 65536
+      concurrency: 1
+      timeoutMillis: 1000
+    generation:
+      temperature: 0.0
+      topP: 1.0
+      seed: 0
+      stop: []
+    capabilities:
+      toolCalling: false
+      jsonObject: true
+    secretReference: ""
+deployments: []

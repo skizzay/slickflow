@@ -4,6 +4,7 @@
   <artifactId>agent-service</artifactId>
   <properties><junit-jupiter.version>5.14.1</junit-jupiter.version></properties>
   <dependencies>
+    <dependency><groupId>org.yaml</groupId><artifactId>snakeyaml</artifactId></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-webflux</artifactId></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-jdbc</artifactId></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-flyway</artifactId></dependency>
@@ -19,6 +20,9 @@
     <configuration><mainClass>ai.slickflow.agent.AgentApplication</mainClass></configuration>
     <executions><execution><id>migration-artifact</id><goals><goal>repackage</goal></goals>
       <configuration><classifier>migrate</classifier><mainClass>ai.slickflow.agent.AgentDatabaseMigrator</mainClass></configuration>
+    </execution>
+    <execution><id>qualification-artifact</id><goals><goal>repackage</goal></goals>
+      <configuration><classifier>qualify</classifier><mainClass>ai.slickflow.agent.ModelQualifier</mainClass></configuration>
     </execution></executions>
   </plugin></plugins></build>
 </project>
