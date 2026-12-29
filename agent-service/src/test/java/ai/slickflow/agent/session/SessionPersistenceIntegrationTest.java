@@ -95,6 +95,28 @@ class SessionPersistenceIntegrationTest {
     }
 
     @Test
+    void migrationSeedsOneAdmissionSlotAndRuntimeCannotRemoveOrDuplicateIt() {
+        // Arrange
+        var submitted = sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
+
+        // Act
+        var duplicate = catchThrowable(() -> jdbc.update("insert into dispatch_admission default values"));
+        var deleted = catchThrowable(() -> jdbc.update("delete from dispatch_admission"));
+        var incomplete = catchThrowable(() -> jdbc.update(
+                "update dispatch_admission set run_id = ?", submitted.runId()));
+        var slots = jdbc.queryForList("select run_id, fence from dispatch_admission");
+
+        // Assert
+        assertThat(duplicate).isInstanceOf(DataAccessException.class);
+        assertThat(deleted).isInstanceOf(DataAccessException.class);
+        assertThat(incomplete).isInstanceOf(DataAccessException.class);
+        assertThat(slots).singleElement().satisfies(slot -> {
+            assertThat(slot.get("run_id")).isNull();
+            assertThat(slot.get("fence")).isEqualTo(0L);
+        });
+    }
+
+    @Test
     void submissionPersistsAtomicPinsReceiptEventAndOutboxAndSurvivesAdapterRestart() {
         // Arrange
         var command = command(session, UUID.randomUUID(), "b".repeat(64));

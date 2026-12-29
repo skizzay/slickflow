@@ -41,8 +41,9 @@ change its scope, dependencies or approval gates or activate other Epics.
 `epic/178`. #182 delivered the independent service/storage foundation through PR #197, merged
 as `70a896946cc031058ec428d19760b6f7bc35e97e`. #183 delivered through PR #199, merged as
 `abac589da742c1f2819bf125a3caadf767c5caa8`; live qualification remains an operating
-gate. #184 starts from that reviewed epic head and adds gated authenticated
-metadata/submission routes. Its dependents remain blocked until its PR merges. The [foundation guide](../user-guide/agent-persistence.md)
+gate. #184 delivered gated authenticated metadata and submission routes through
+PR #200, merged as `20677433bbf2086f387f03bfa89b3437b3fe5be8`.
+#185 begins from that merged epic commit. The [foundation guide](../user-guide/agent-persistence.md)
 describes storage limits; the [model guide](../user-guide/agent-model-profiles.md)
 describes disabled-by-default registry/inference foundations and pending live qualification. All subsequent capabilities and final Epic
 integration still require their own delivery and review.

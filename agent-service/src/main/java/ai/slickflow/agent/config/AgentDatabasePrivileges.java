@@ -46,6 +46,7 @@ public final class AgentDatabasePrivileges {
             for (String table : IMMUTABLE) {
                 statement.execute("grant select, insert on " + prefix + table + " to " + runtimeRole);
             }
+            statement.execute("grant select, update on " + prefix + "dispatch_admission to " + runtimeRole);
             statement.execute("grant select on " + prefix + "flyway_schema_history to " + runtimeRole);
             statement.execute("grant execute on function " + prefix + "protect_agent_identity() to " + runtimeRole);
             statement.execute("grant execute on function " + prefix + "validate_agent_run_input() to " + runtimeRole);
@@ -95,6 +96,7 @@ public final class AgentDatabasePrivileges {
         }
         for (String table : MUTABLE) validateTable(connection, schema, role, table, true, true);
         for (String table : IMMUTABLE) validateTable(connection, schema, role, table, true, false);
+        validateTable(connection, schema, role, "dispatch_admission", false, true);
         validateTable(connection, schema, role, "flyway_schema_history", false, false);
     }
 

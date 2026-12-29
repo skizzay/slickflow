@@ -142,8 +142,8 @@ Required constraints and indexes:
 - The singleton dispatch-admission record represents a separate service-wide
   one-active-run limit. Every service instance uses the same persisted record;
   instance-selected keys or local semaphores cannot partition or bypass the limit.
-  A nullable current-run reference and version participate in atomic admission,
-  checkpoint and release transactions. Per-session uniqueness does not enforce
+  A nullable current-run reference, lease and fence will participate in atomic
+  admission, checkpoint and release transactions. Per-session uniqueness does not enforce
   this service-wide limit.
 - Profile key/revision and command caller/operation/idempotency key are unique.
   Retain command receipts for the documented retry horizon; expired keys must
@@ -192,11 +192,14 @@ implement authenticated user commands, inference transitions or permission to
 execute. Composite foreign keys and restricted grants enforce ownership and
 immutability even across restarts. No database lock spans an external call.
 
-The step table is only a persistence foundation. Dispatch admission, leases,
-fencing, persisted execution budgets, instruction/tool-policy pins, artifacts,
+The step table is only a persistence foundation. Agent V1 seeds one
+`dispatch_admission` row with a free slot and fence zero. The runtime role can
+read and update this row. An occupied slot requires a run, lease owner, expiry
+and positive fence. Atomic dispatch claims, lease enforcement,
+persisted execution budgets, instruction/tool-policy pins, artifacts,
 context snapshots and tool calls remain with their respective later stories.
 In particular the per-session unique index does not enforce the accepted global
-one-active-run limit; no dispatcher is enabled until #185 provides admission.
+one-active-run limit. Dispatch remains disabled pending the #185 claim and execution flow.
 See the [isolated verification and operating limits](../user-guide/agent-persistence.md).
 
 ## Model registry and inference

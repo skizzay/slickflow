@@ -8,6 +8,8 @@ endpoint. The separate [model-profile foundation](agent-model-profiles.md) adds
 trusted registry/provider ports, disabled by default. The separate
 [authenticated API](agent-api.md) adds gated session metadata and queued submission.
 Dispatch, run execution, resume and tools remain unimplemented. This foundation does not authorize hosting or live migrations.
+Agent V1 reserves one shared admission row for #185. Migration starts it empty,
+and the runtime role can read and update it. The row does not dispatch queued runs.
 See the [architecture](../architecture/durable-agent.md), its
 [session/run state charts and transition events](../architecture/durable-agent.md#session-and-run-state-charts), and
 [operating gates](../requirements/agent-operating-contract.md).
