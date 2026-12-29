@@ -19,8 +19,8 @@ has owner-authorized child stories #180–#194. The
 [implementation plan](agent-implementation-plan.md) lists their order, dependencies,
 epic/story branch flow, native Development links and merge-driven closure policy.
 Its [architecture](../architecture/durable-agent.md) distinguishes the #182 storage
-foundation and #183 model-profile/inference ports from the proposed remote run
-execution runtime; live model selection/qualification remain owner-gated.
+foundation, #183 model-profile/inference ports and #184 gated session/submission
+API from the proposed run execution runtime; live model selection/qualification remain owner-gated.
 Operating decisions are tracked in #180's [operating contract](agent-operating-contract.md);
 development defaults are accepted, and no production operation or final merge
 is authorized. Ordering relative to #129/#130 is unchanged: independent agent work

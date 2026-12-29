@@ -308,6 +308,19 @@ class AgentBootstrapIntegrationTest {
         assertThat(admin.queryForObject("select count(*) from agent.model_profile_revision", Integer.class)).isZero();
     }
 
+    @Test
+    void enablingApiWithoutAnIdentityContractFailsClosed() {
+        // Arrange
+        migrate();
+
+        // Act
+        var failure = catchThrowable(() -> start(runtimeRole, true, "--slickflow.agent.api.enabled=true"));
+
+        // Assert
+        assertThat(failure).isInstanceOf(RuntimeException.class);
+        assertThat(admin.queryForObject("select count(*) from agent.agent_session", Integer.class)).isZero();
+    }
+
     private Map<String, Object> runtimeSnapshot() {
         try (var context = start(runtimeRole, false)) {
             var pool = context.getBean(HikariDataSource.class);

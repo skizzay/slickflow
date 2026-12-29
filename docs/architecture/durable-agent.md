@@ -1,12 +1,12 @@
 # Durable remote agent
 
 Tracks [Epic #178](https://github.com/skizzay/slickflow/issues/178).
-**Owner authorized story breakdown on 2026-12-27. #182 implements storage and #183 adds model-profile/inference foundations; remote run execution remains proposed.**
+**Owner authorized story breakdown on 2026-12-27. #182 implements storage, #183 model-profile/inference foundations and #184 authenticated metadata/submission APIs; run execution remains proposed.**
 See the [implementation order and dependencies](../requirements/agent-implementation-plan.md).
 The [operating contract](../requirements/agent-operating-contract.md) records
 confirmed requirements, accepted development defaults and unresolved owner inputs.
 The storage implementation described below exists in the `agent-service` module.
-The remaining runtime, API and recovery contracts are proposed, not deployment
+The remaining execution, control-command and recovery contracts are proposed, not deployment
 instructions or evidence of integrated recovery. The Epic owns acceptance and
 scope decisions. [Story delivery tooling](../user-guide/story-delivery.md)
 uses advisory CI and mandatory operator validation from frozen reviewed epic code
@@ -165,10 +165,11 @@ Flowable dependency. `session.domain` and `session.application` are framework-fr
 `AgentSessions` is the trusted internal input port, `AgentStore` and
 `TransactionBoundary` are outbound ports, and `session.adapter.out.persistence`
 provides JDBC/JSON and imperative transactions. `config` wires the implementations,
-bounded pool, migration validation and health-only WebFlux security. Architecture
+bounded pool, migration validation and default-deny/health WebFlux security.
+#184 adds the separately gated authenticated session adapters. Architecture
 tests enforce these dependency directions. Database health work uses Actuator's
-reactive adaptation of its blocking contributor. There are no session routes or
-background executors in this foundation.
+reactive adaptation of its blocking contributor. No background run executor is installed; session routes require #184's explicit
+identity/grant activation.
 
 The physical tables installed by the independent agent migration are:
 
@@ -205,7 +206,8 @@ outbound ports, strict administrator YAML loader, immutable JDBC profile store,
 bounded HTTP inference adapter and explicit qualification utility. Models are
 **disabled by default**. Enabling a trusted registry imports revisions after
 runtime database validation but makes no startup inference/qualification call.
-The agent's API/dispatcher/tool loop remain later stories. See the
+The [authenticated session API](../user-guide/agent-api.md) is implemented in #184,
+disabled by default; dispatcher/tool execution remain later stories. See the
 [model profile and qualification guide](../user-guide/agent-model-profiles.md)
 for implemented fields, tested fixture source, credential/capacity boundaries
 and the distinction between a protocol probe and owner-approved live deployment.
@@ -249,32 +251,36 @@ context and capability revalidation. Never migrate an in-flight generation.
 
 ## Remote API and access
 
-The proposed base is `/api/agent/v1`. Authentication uses an external OAuth2/OIDC
+The implemented create/read/submission routes use `/api/agent/v1`, disabled by
+default until trusted identity settings and grants are configured. See the
+[agent API guide](../user-guide/agent-api.md) for precise input/version/replay and
+authorization behavior. Authentication uses an external OAuth2/OIDC
 provider and TLS. Validate issuer, audience and expiry, then enforce project
 membership and resource ownership in application policy. User, SlickFlow-service
 and worker identities have distinct permissions. Session ownership is not workflow,
 repository-write, deployment or approval authority. Keep inference and management
 endpoints private behind the service's trusted network/authentication boundary.
 
-| Method and relative path | Contract |
-|---|---|
-| POST `/sessions` | Create an owned project session |
-| GET `/sessions/{id}` | Read metadata, current run and resource version |
-| POST `/sessions/{id}/runs` | Atomically append user input and enqueue a pinned run |
-| GET `/runs/{id}` | Read durable status/checkpoint and resource version |
-| POST `/runs/{id}/pause` | Request a safe pause |
-| POST `/runs/{id}/resume` | Resume eligible paused work under current authority |
-| POST `/runs/{id}/cancel` | Request cancellation and verified cleanup |
-| GET `/sessions/{id}/events` | Paginated committed history or authenticated SSE |
-| GET `/model-profiles` | List caller-authorized profiles without secrets |
+| Method and relative path | Contract | Status |
+|---|---|---|
+| POST `/sessions` | Create an owned project session | Implemented #184 |
+| GET `/sessions/{id}` | Read metadata, current run and resource version | Implemented #184 |
+| POST `/sessions/{id}/runs` | Atomically append user input and enqueue a pinned run | Implemented #184 |
+| GET `/runs/{id}` | Read durable status/checkpoint and resource version | Implemented #184 |
+| POST `/runs/{id}/pause` | Request a safe pause | Proposed #186 |
+| POST `/runs/{id}/resume` | Resume eligible paused work under current authority | Proposed #186 |
+| POST `/runs/{id}/cancel` | Request cancellation and verified cleanup | Proposed #186 |
+| GET `/sessions/{id}/events` | Paginated committed history or authenticated SSE | Proposed #187 |
+| GET `/model-profiles` | List caller-authorized profiles without secrets | Implemented #184 |
 
 Mutations require an idempotency key; state-sensitive commands also require the
 expected resource version. Same key/content returns the stored receipt; different
-content conflicts. Asynchronous commands return 202 with a resource location.
-Use bounded request sizes, event pagination and per-principal/project quotas.
+content conflicts. Run submission returns 202; session creation returns 201, both with a Location
+and initial version. Run submission requires the session If-Match precondition.
+Request sizes are bounded; event pagination and rate quotas remain proposed.
 Map malformed input to 400, unauthenticated to 401, unauthorized to 403 or
 non-disclosing 404, state/replay conflicts to 409, oversize to 413, throttling to
-429 and temporary service failure to 503. Errors expose a stable code and request
+429 (proposed quotas), missing version preconditions to 428, and temporary service failure to 503. Errors expose a stable code and request
 ID without SQL, prompts, credentials or internal exceptions.
 
 SSE event IDs are committed session sequence numbers; reconnect supports
@@ -300,11 +306,11 @@ agent API; it does not rebuild conversation state or create a replacement run
 merely because a connection was lost. Other authorized clients use the same
 contract without a SlickFlow runtime dependency.
 
-These are non-executable architecture models. **#182 implements session creation,
-queued submission and atomic storage checkpoints only.** Its checkpoint port
+These are non-executable architecture models. **#182 implements session storage/atomic checkpoints, and #184 exposes
+authenticated creation/read/queued-submission routes.** Its checkpoint port
 rejects stale versions and terminal source runs, but does not enforce the full
 transition graph below. Dispatch, control commands and recovery remain proposed
-under #184–#186/#190–#191. Archive management is also proposed; no archive command
+under #185–#186/#190–#191. Archive management is also proposed; no archive command
 or endpoint exists in the foundation.
 
 Arrow labels name the triggering command or observed event and, after a slash,

@@ -27,3 +27,5 @@ Planned topics: installation, connecting a repository, approving work, following
 - [Protected control-plane maintenance](protected-runner-probe.md) — protected probe/preserving-release dispatch, pre-Bash startup-hook removal, exact-main workflow enrollment, separate artifact/workflow pins, initialized-release authorization and failure reconciliation (#138).
 
 - [Agent model profiles and inference](agent-model-profiles.md) — disabled-by-default registry, immutable deployment pins, scoped secret references, bounded HTTP and explicit qualification utility (#183).
+
+- [Authenticated agent API](agent-api.md) — disabled-by-default JWT session/create/read/queued-run routes, static project/profile grants, durable replay and resource versions (#184).

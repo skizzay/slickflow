@@ -69,5 +69,7 @@ records dependencies and branch/merge gates. The agent owns its bounded conversa
 Flowable retains workflow sequencing and existing approval/worker safeguards.
 The separate `agent-service` module implements only the #182 durable-storage and
 health foundation, plus #183's disabled-by-default model registry and bounded
-inference port. Live qualification, remote user APIs and run execution remain gated.
+inference port and #184's disabled-by-default authenticated session/submission
+API. Live identity/model qualification and remote hosting remain gated; run
+execution is still proposed.
 See the [foundation guide](../user-guide/agent-persistence.md). No deployment is authorized.

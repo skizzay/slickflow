@@ -7,6 +7,8 @@ spring:
     banner-mode: "off"
 slickflow:
   agent:
+    api:
+      enabled: false
     models:
       enabled: false
       registry-path: ${SLICKFLOW_AGENT_MODEL_REGISTRY:}

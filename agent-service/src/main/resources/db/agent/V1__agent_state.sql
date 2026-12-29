@@ -89,7 +89,8 @@ create table command_receipt (
     response_status integer not null check (response_status between 200 and 599),
     created_at timestamptz not null default current_timestamp,
     primary key (caller_issuer, caller_subject, project_id, operation, idempotency_key),
-    foreign key (project_id, session_id) references agent_session(project_id, id),
+    foreign key (project_id, session_id) references agent_session(project_id, id)
+        deferrable initially deferred,
     foreign key (session_id, run_id) references agent_run(session_id, id)
         deferrable initially deferred
 );
