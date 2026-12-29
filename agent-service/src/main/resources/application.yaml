@@ -7,6 +7,10 @@ spring:
     banner-mode: "off"
 slickflow:
   agent:
+    models:
+      enabled: false
+      registry-path: ${SLICKFLOW_AGENT_MODEL_REGISTRY:}
+      allow-http-loopback: false
     database:
       url: ${SLICKFLOW_AGENT_DB_URL}
       username: ${SLICKFLOW_AGENT_DB_USER}

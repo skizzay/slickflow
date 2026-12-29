@@ -25,3 +25,5 @@ Planned topics: installation, connecting a repository, approving work, following
 - [Control-plane CI and publication](control-plane-ci.md) — native verification for main and Epic PRs, stable job check names, and main-only Forgejo publication with the OpenBao publisher exchange, private registry binding and digest/run provenance (#112, #135, #148). Read-only verification binds reviewed main integration and the current immutable native image pairs (#136).
 - [SlickFlow main branch protection](main-branch-protection.md) — required PRs and native checks, prior or attested manual-merge owner approval, policy readback, and emergency restoration (#142).
 - [Protected control-plane maintenance](protected-runner-probe.md) — protected probe/preserving-release dispatch, pre-Bash startup-hook removal, exact-main workflow enrollment, separate artifact/workflow pins, initialized-release authorization and failure reconciliation (#138).
+
+- [Agent model profiles and inference](agent-model-profiles.md) — disabled-by-default registry, immutable deployment pins, scoped secret references, bounded HTTP and explicit qualification utility (#183).

@@ -1,7 +1,7 @@
 # Durable remote agent
 
 Tracks [Epic #178](https://github.com/skizzay/slickflow/issues/178).
-**Owner authorized story breakdown on 2026-12-27. #182 implements the storage foundation; remote execution remains proposed.**
+**Owner authorized story breakdown on 2026-12-27. #182 implements storage and #183 adds model-profile/inference foundations; remote run execution remains proposed.**
 See the [implementation order and dependencies](../requirements/agent-implementation-plan.md).
 The [operating contract](../requirements/agent-operating-contract.md) records
 confirmed requirements, accepted development defaults and unresolved owner inputs.
@@ -199,6 +199,24 @@ one-active-run limit; no dispatcher is enabled until #185 provides admission.
 See the [isolated verification and operating limits](../user-guide/agent-persistence.md).
 
 ## Model registry and inference
+
+The #183 implementation adds a separate framework-free `model` core and input/
+outbound ports, strict administrator YAML loader, immutable JDBC profile store,
+bounded HTTP inference adapter and explicit qualification utility. Models are
+**disabled by default**. Enabling a trusted registry imports revisions after
+runtime database validation but makes no startup inference/qualification call.
+The agent's API/dispatcher/tool loop remain later stories. See the
+[model profile and qualification guide](../user-guide/agent-model-profiles.md)
+for implemented fields, tested fixture source, credential/capacity boundaries
+and the distinction between a protocol probe and owner-approved live deployment.
+
+Each call binds the stored profile fingerprint and configured endpoint origin to
+an approved trusted deployment attestation. The adapter validates model identity,
+response bounds/usage and a restricted closed tool schema; it neither substitutes
+models nor executes tools. Qualification is an explicit operator action and
+produces evidence without changing approval. No live model is selected or
+qualified by fixtures. Deployment artifact integrity still requires independent
+operator verification; a returned model name is not artifact attestation.
 
 Administrators manage a trusted YAML registry, imported as immutable profile
 revisions. Callers select authorized profile keys; they cannot supply arbitrary
@@ -532,7 +550,7 @@ Excluded initially: new identity infrastructure, arbitrary client inference
 endpoints, automatic model selection/fallback, model training, router/cache
 infrastructure, token streaming, conversation forks, multi-agent delegation,
 exactly-once external effects, autonomous merges/deployments and full issue-to-PR
-automation. No production database mutation belongs to this planning change.
+automation. Production database changes and deployment require separate owner authorization.
 
 ## Owner decisions and implementation verification
 
