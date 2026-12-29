@@ -53,6 +53,7 @@ to scope source inspection; a repository-wide scan is not the onboarding path.
 | Agent story order, dependencies and epic integration/issue closure | [Agent implementation plan](docs/requirements/agent-implementation-plan.md) — #178, child stories #180–#194 |
 | Agent owner decisions, development defaults and hosting/execution gates | [Agent operating contract](docs/requirements/agent-operating-contract.md) — #180; accepted development defaults; hosting choices remain gated |
 | Agent foundation verification, schema/role isolation and health-only startup | [Agent persistence foundation](docs/user-guide/agent-persistence.md) — #182; trusted internal storage, no remote APIs or execution |
+| Authenticated agent session/queued-run API and static project/resource authority | [Agent API](docs/user-guide/agent-api.md) — #184; disabled by default until identity/grants configured; no execution |
 | Trusted model registry, immutable profiles, bounded inference and qualification | [Agent model profiles](docs/user-guide/agent-model-profiles.md) — #183; disabled by default; fixtures are not live qualification |
 | Durable agent sessions, llama.cpp profiles, remote API and recovery | [Durable remote agent](docs/architecture/durable-agent.md) — #182 storage foundation implemented; remote runtime proposed; Epic #178 has owner-authorized stories |
 | Worker API messages, leases, fencing and cancellation | [Worker protocol](docs/requirements/worker-protocol.md) — proposed contract, not implemented endpoints |

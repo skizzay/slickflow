@@ -13,6 +13,8 @@ import ai.slickflow.agent.session.domain.AgentState.Run;
 import ai.slickflow.agent.session.domain.AgentState.RunStatus;
 import ai.slickflow.agent.session.domain.AgentState.Session;
 import ai.slickflow.agent.session.domain.AgentState.StartRun;
+import ai.slickflow.agent.session.domain.AgentState.Unavailable;
+import ai.slickflow.agent.session.domain.ApiState.Created;
 import java.sql.DriverManager;
 import java.time.Duration;
 import java.util.Map;
@@ -44,6 +46,7 @@ class SessionPersistenceIntegrationTest {
     private String url;
     private JdbcTemplate jdbc;
     private TransactionTemplate transactions;
+    private JdbcAgentStore store;
     private AgentSessions sessions;
     private Session session;
     private Profile profile;
@@ -70,7 +73,8 @@ class SessionPersistenceIntegrationTest {
         jdbc = new JdbcTemplate(runtime);
         var manager = new JdbcTransactionManager(runtime);
         transactions = new TransactionTemplate(manager);
-        sessions = new AgentSessionService(new JdbcAgentStore(jdbc), new JdbcAgentTransactions(manager));
+        store = new JdbcAgentStore(jdbc);
+        sessions = new AgentSessionService(store, new JdbcAgentTransactions(manager));
         session = new Session(UUID.randomUUID(), UUID.randomUUID(), "fixture-issuer", "fixture-owner",
                 "Disposable session", "OPEN", 0, 1);
         profile = new Profile(UUID.randomUUID(), "fixture-model", 1,
@@ -439,6 +443,245 @@ class SessionPersistenceIntegrationTest {
         assertThat(ownerFailure).isInstanceOf(Conflict.class);
         assertThat(count("agent_run")).isZero();
         assertThat(count("command_receipt")).isZero();
+    }
+
+    @Test
+    void duplicateSessionCreationWaitsForTheReceiptWinnerAndCreatesNoOrphanSession() throws Exception {
+        // Arrange
+        var firstCandidate = candidateSession("Idempotent fixture");
+        var secondCandidate = candidateSession("Idempotent fixture");
+        var key = UUID.randomUUID();
+        var firstWritten = new CountDownLatch(1);
+        var releaseFirst = new CountDownLatch(1);
+        Created firstResult;
+        Created secondResult;
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> transactions.execute(status -> {
+                var created = store.createWithReceipt(firstCandidate, key, "b".repeat(64));
+                firstWritten.countDown();
+                await(releaseFirst);
+                return created;
+            }));
+            try {
+                firstWritten.await(5, TimeUnit.SECONDS);
+
+                // Act
+                var second = executor.submit(() -> createWithReceipt(secondCandidate, key, "b".repeat(64)));
+                awaitBlockedDatabaseWriter();
+                releaseFirst.countDown();
+                firstResult = first.get(5, TimeUnit.SECONDS);
+                secondResult = second.get(5, TimeUnit.SECONDS);
+            } finally {
+                releaseFirst.countDown();
+            }
+        }
+
+        // Assert
+        assertThat(firstResult).isEqualTo(new Created(firstCandidate.id(), 0));
+        assertThat(secondResult).isEqualTo(firstResult);
+        assertThat(count("agent_session")).isEqualTo(2);
+        assertThat(count("command_receipt")).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from agent_session where id=?", Integer.class,
+                secondCandidate.id())).isZero();
+    }
+
+    @Test
+    void sessionCreationConflictingContentDoesNotCreateAnotherSessionOrReceipt() {
+        // Arrange
+        var candidate = candidateSession("Original fixture");
+        var key = UUID.randomUUID();
+        createWithReceipt(candidate, key, "b".repeat(64));
+        var conflicting = candidateSession("Changed fixture");
+
+        // Act
+        var failure = catchThrowable(() -> createWithReceipt(conflicting, key, "c".repeat(64)));
+
+        // Assert
+        assertThat(failure).isInstanceOf(Conflict.class);
+        assertThat(count("agent_session")).isEqualTo(2);
+        assertThat(count("command_receipt")).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from agent_session where id=?", Integer.class,
+                conflicting.id())).isZero();
+    }
+
+    @Test
+    void creationReceiptAndSessionRollbackTogetherAndTheSameKeyCanBeRetried() {
+        // Arrange
+        var candidate = candidateSession("Rolled back fixture");
+        var key = UUID.randomUUID();
+
+        // Act
+        var failure = catchThrowable(() -> transactions.executeWithoutResult(status -> {
+            store.createWithReceipt(candidate, key, "b".repeat(64));
+            throw new IllegalStateException("fixture rollback");
+        }));
+        var rowsAfterRollback = count("agent_session");
+        var receiptsAfterRollback = count("command_receipt");
+        var retried = createWithReceipt(candidate, key, "b".repeat(64));
+
+        // Assert
+        assertThat(failure).isInstanceOf(IllegalStateException.class).hasMessage("fixture rollback");
+        assertThat(rowsAfterRollback).isEqualTo(1);
+        assertThat(receiptsAfterRollback).isZero();
+        assertThat(retried).isEqualTo(new Created(candidate.id(), 0));
+        assertThat(count("agent_session")).isEqualTo(2);
+        assertThat(count("command_receipt")).isEqualTo(1);
+    }
+
+    @Test
+    void creationReplayReturnsOriginalVersionAfterTheSessionHasAdvanced() {
+        // Arrange
+        var candidate = candidateSession("Stable receipt fixture");
+        var key = UUID.randomUUID();
+        var created = createWithReceipt(candidate, key, "b".repeat(64));
+        sessions.submit(command(candidate, UUID.randomUUID(), "c".repeat(64)));
+        var duplicate = candidateSession("Stable receipt fixture");
+
+        // Act
+        var restarted = new JdbcAgentStore(new JdbcTemplate(new DriverManagerDataSource(url, runtimeRole, runtimePassword)));
+        var replayed = transactions.execute(status -> restarted.createWithReceipt(duplicate, key, "b".repeat(64)));
+        var current = sessions.session(candidate.id());
+
+        // Assert
+        assertThat(current.version()).isEqualTo(1);
+        assertThat(replayed).isEqualTo(created).isEqualTo(new Created(candidate.id(), 0));
+        assertThat(count("agent_session")).isEqualTo(2);
+        assertThat(count("command_receipt")).isEqualTo(2);
+    }
+
+    @Test
+    void checkedSubmissionReplaysBeforeComparingStaleSessionVersion() {
+        // Arrange
+        var original = command(session, UUID.randomUUID(), "b".repeat(64));
+        var submitted = transactions.execute(status -> store.submit(original, 0));
+        sessions.checkpoint(checkpoint(submitted.runId(), 0, RunStatus.RUNNING));
+        var staleNewCommand = command(session, UUID.randomUUID(), "c".repeat(64));
+
+        // Act
+        var replayed = transactions.execute(status -> store.submit(original, 0));
+        var failure = catchThrowable(() -> transactions.execute(status -> store.submit(staleNewCommand, 0)));
+        var discoveredReplay = transactions.execute(status -> store.replay(original));
+
+        // Assert
+        assertThat(replayed.runId()).isEqualTo(submitted.runId());
+        assertThat(replayed.inputEventSequence()).isEqualTo(submitted.inputEventSequence());
+        assertThat(replayed.replayed()).isTrue();
+        assertThat(failure).isInstanceOf(Conflict.class);
+        assertThat(discoveredReplay).contains(replayed);
+        assertThat(count("agent_run")).isEqualTo(1);
+        assertThat(count("command_receipt")).isEqualTo(1);
+        assertThat(count("session_event")).isEqualTo(2);
+        assertThat(count("outbox")).isEqualTo(2);
+    }
+
+    @Test
+    void replayOnlyLookupChecksOwnershipBeforeReturningExistingReceipt() {
+        // Arrange
+        var original = command(session, UUID.randomUUID(), "b".repeat(64));
+        sessions.submit(original);
+        var foreign = new StartRun(original.sessionId(), UUID.randomUUID(), original.profileRevisionId(), original.projectId(),
+                original.callerIssuer(), "foreign-subject", original.idempotencyKey(), original.requestDigest(), original.input());
+
+        // Act
+        var failure = catchThrowable(() -> transactions.execute(status -> store.replay(foreign)));
+
+        // Assert
+        assertThat(failure).isInstanceOf(Conflict.class);
+        assertThat(count("command_receipt")).isEqualTo(1);
+    }
+
+    @Test
+    void runLookupsReturnOnlyTheCurrentNonterminalRunAndDoNotInventMissingResources() {
+        // Arrange
+        var submitted = sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
+
+        // Act
+        var found = transactions.execute(status -> store.findRun(submitted.runId()));
+        var current = transactions.execute(status -> store.currentRun(session.id()));
+        var missing = transactions.execute(status -> store.findRun(UUID.randomUUID()));
+        sessions.checkpoint(checkpoint(submitted.runId(), 0, RunStatus.SUCCEEDED));
+        var terminal = transactions.execute(status -> store.currentRun(session.id()));
+
+        // Assert
+        assertThat(found).isPresent();
+        assertThat(found.orElseThrow().sessionId()).isEqualTo(session.id());
+        assertThat(current).contains(submitted.runId());
+        assertThat(missing).isEmpty();
+        assertThat(terminal).isEmpty();
+    }
+
+    @Test
+    void sessionViewReadsVersionAndCurrentRunFromOneSnapshot() {
+        // Arrange
+        var command = command(session, UUID.randomUUID(), "b".repeat(64));
+
+        // Act
+        var empty = transactions.execute(status -> store.view(session.id()));
+        var submitted = sessions.submit(command);
+        var active = transactions.execute(status -> store.view(session.id()));
+        sessions.checkpoint(checkpoint(submitted.runId(), 0, RunStatus.SUCCEEDED));
+        var terminal = transactions.execute(status -> store.view(session.id()));
+        var missingFailure = catchThrowable(() -> transactions.execute(status -> store.view(UUID.randomUUID())));
+
+        // Assert
+        assertThat(empty.session().version()).isZero();
+        assertThat(empty.currentRunId()).isNull();
+        assertThat(active.session().version()).isEqualTo(1);
+        assertThat(active.currentRunId()).isEqualTo(submitted.runId());
+        assertThat(terminal.session().version()).isEqualTo(2);
+        assertThat(terminal.currentRunId()).isNull();
+        assertThat(missingFailure).isInstanceOf(Conflict.class);
+    }
+
+    @Test
+    void malformedStoredCreationReceiptCannotReturnAnotherOwnersSession() {
+        // Arrange
+        var foreign = new Session(UUID.randomUUID(), session.projectId(), session.ownerIssuer(), "foreign-owner",
+                "Foreign fixture", "OPEN", 0, 1);
+        sessions.create(foreign);
+        var key = UUID.randomUUID();
+        jdbc.update("""
+                insert into command_receipt(caller_issuer,caller_subject,project_id,operation,idempotency_key,
+                    request_digest,session_id,run_id,response_status)
+                values (?,?,?,'CREATE_SESSION',?,?,?,null,201)
+                """, session.ownerIssuer(), session.ownerSubject(), session.projectId(), key, "b".repeat(64), foreign.id());
+        var candidate = candidateSession("Invalid receipt fixture");
+
+        // Act
+        var failure = catchThrowable(() -> createWithReceipt(candidate, key, "b".repeat(64)));
+
+        // Assert
+        assertThat(failure).isInstanceOf(Unavailable.class);
+        assertThat(count("agent_session")).isEqualTo(2);
+        assertThat(count("command_receipt")).isEqualTo(1);
+    }
+
+    @Test
+    void malformedStoredRunReceiptFailsUnavailableInsteadOfDereferencingNull() {
+        // Arrange
+        var key = UUID.randomUUID();
+        jdbc.update("""
+                insert into command_receipt(caller_issuer,caller_subject,project_id,operation,idempotency_key,
+                    request_digest,session_id,run_id,response_status)
+                values (?,?,?,'START_RUN',?,?,?,null,202)
+                """, session.ownerIssuer(), session.ownerSubject(), session.projectId(), key, "b".repeat(64), session.id());
+        var command = command(session, key, "b".repeat(64));
+
+        // Act
+        var failure = catchThrowable(() -> transactions.execute(status -> store.replay(command)));
+
+        // Assert
+        assertThat(failure).isInstanceOf(Unavailable.class);
+        assertThat(count("agent_run")).isZero();
+        assertThat(count("session_event")).isZero();
+    }
+
+    private Session candidateSession(String title) {
+        return new Session(UUID.randomUUID(), session.projectId(), session.ownerIssuer(), session.ownerSubject(), title, "OPEN", 0, 1);
+    }
+
+    private Created createWithReceipt(Session candidate, UUID key, String digest) {
+        return transactions.execute(status -> store.createWithReceipt(candidate, key, digest));
     }
 
     private StartRun command(Session target, UUID key, String digest) {

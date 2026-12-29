@@ -5,8 +5,9 @@ Tracks [#182](https://github.com/skizzay/slickflow/issues/182), dependent on mer
 [#181](https://github.com/skizzay/slickflow/issues/181), in Epic #178.
 The `agent-service` Maven module provides internal session storage and a health
 endpoint. The separate [model-profile foundation](agent-model-profiles.md) adds
-trusted registry/provider ports, disabled by default. Remote session APIs, dispatch,
-run execution, resume and tools remain unimplemented. This foundation does not authorize hosting or live migrations.
+trusted registry/provider ports, disabled by default. The separate
+[authenticated API](agent-api.md) adds gated session metadata and queued submission.
+Dispatch, run execution, resume and tools remain unimplemented. This foundation does not authorize hosting or live migrations.
 See the [architecture](../architecture/durable-agent.md), its
 [session/run state charts and transition events](../architecture/durable-agent.md#session-and-run-state-charts), and
 [operating gates](../requirements/agent-operating-contract.md).
@@ -41,8 +42,9 @@ configuration. Agent images and a hosting runbook are deferred to #192. The
 is the shared source exercised by bootstrap tests. It binds the HTTP server to
 loopback on port 8081, exposes health only, and uses a separate bounded pool with
 four connections by default and an allowed maximum of eight. Blocking database
-health work runs away from reactive event-loop threads. No session HTTP routes,
-workflow engine, scheduler or worker launcher are installed. A model client is
+health work runs away from reactive event-loop threads. Session HTTP routes require
+the separate API opt-in and complete identity/grant configuration. No workflow
+engine, scheduler or worker launcher is installed. A model client is
 constructed only when the separate trusted model registry is explicitly enabled.
 
 Agent connection settings use the `SLICKFLOW_AGENT_DB_URL`,
@@ -86,8 +88,8 @@ trusted internal storage operations, not remote authorization or model
 qualification. Profile installation here stores bounded nonsecret metadata;
 #183's [model guide](agent-model-profiles.md) owns the trusted registry, qualification
 and compatibility checks. The caller must supply
-a canonical request digest to submission; #184 owns authenticated request decoding
-and digest construction.
+a canonical request digest to submission; #184's [API guide](agent-api.md) owns authenticated request decoding, server
+digest construction, expected versions and application project/resource authority.
 
 Submission checks the stored project and owner identity, locks the session row,
 allocates its next event sequence, and commits a queued run, input event, receipt

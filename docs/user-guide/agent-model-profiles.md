@@ -6,8 +6,8 @@ Tracks [#183](https://github.com/skizzay/slickflow/issues/183), after merged
 The agent loads trusted immutable llama.cpp profiles and provides a bounded
 internal inference port. It remains usable independently of SlickFlow; a workflow
 adapter supplies an authorized profile identity rather than an inference URL.
-Remote user APIs, run dispatch, context assembly and tool execution are later
-stories. No live model has been selected or qualified by this implementation.
+The [authenticated metadata/submission API](agent-api.md) is separately gated
+under #184. Run dispatch, context assembly and tool execution are later stories. No live model has been selected or qualified by this implementation.
 See the [architecture](../architecture/durable-agent.md#model-registry-and-inference)
 and [operating gates](../requirements/agent-operating-contract.md).
 

@@ -1,6 +1,8 @@
 package ai.slickflow.agent.session.adapter.out.persistence;
 
 import ai.slickflow.agent.session.application.port.out.AgentStore;
+import ai.slickflow.agent.session.domain.ApiState.Created;
+import ai.slickflow.agent.session.domain.ApiState.SessionView;
 import ai.slickflow.agent.session.domain.AgentState.Checkpoint;
 import ai.slickflow.agent.session.domain.AgentState.Conflict;
 import ai.slickflow.agent.session.domain.AgentState.Event;
@@ -15,6 +17,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -34,6 +37,33 @@ public final class JdbcAgentStore implements AgentStore {
         jdbc.update("insert into agent_session(id,project_id,owner_issuer,owner_subject,title,status) values (?,?,?,?,?,'OPEN')",
                 session.id(), session.projectId(), session.ownerIssuer(), session.ownerSubject(), session.title());
     }
+    @Override public Created createWithReceipt(Session candidate, UUID key, String digest) {
+        transaction();
+        var inserted = jdbc.query("""
+                insert into command_receipt(caller_issuer,caller_subject,project_id,operation,idempotency_key,
+                    request_digest,session_id,run_id,response_status)
+                values (?,?,?,'CREATE_SESSION',?,?,?,null,201)
+                on conflict (caller_issuer,caller_subject,project_id,operation,idempotency_key)
+                    do nothing returning session_id
+                """, (rs, row) -> rs.getObject(1, UUID.class), candidate.ownerIssuer(), candidate.ownerSubject(),
+                candidate.projectId(), key, digest, candidate.id());
+        if (!inserted.isEmpty()) {
+            create(candidate);
+            return new Created(candidate.id(), 0);
+        }
+        var rows = receipts(candidate.ownerIssuer(), candidate.ownerSubject(), candidate.projectId(), "CREATE_SESSION", key);
+        if (rows.size() != 1) throw new Unavailable();
+        var receipt = rows.getFirst();
+        if (!receipt.digest().equals(digest)) throw new Conflict();
+        if (receipt.status() != 201 || receipt.runId() != null) throw new Unavailable();
+        var originals = jdbc.query("select * from agent_session where id=?", this::sessionRow, receipt.sessionId());
+        if (originals.size() != 1) throw new Unavailable();
+        var original = originals.getFirst();
+        if (!original.projectId().equals(candidate.projectId())
+                || !original.ownerIssuer().equals(candidate.ownerIssuer())
+                || !original.ownerSubject().equals(candidate.ownerSubject())) throw new Unavailable();
+        return new Created(original.id(), 0);
+    }
     @Override public void install(Profile profile) {
         transaction();
         jdbc.update("insert into model_profile_revision(id,profile_key,revision,configuration,digest) values (?,?,?,?::jsonb,?)",
@@ -43,9 +73,29 @@ public final class JdbcAgentStore implements AgentStore {
         transaction();
         return one(jdbc.query("select * from agent_session where id=?", this::sessionRow, id));
     }
+    @Override public SessionView view(UUID sessionId) {
+        transaction();
+        return one(jdbc.query("""
+                select source.*, active.id as current_run_id from agent_session source
+                left join agent_run active on active.session_id=source.id
+                    and active.status not in ('SUCCEEDED','FAILED','CANCELLED')
+                where source.id=?
+                """, (rs, row) -> new SessionView(sessionRow(rs, row), rs.getObject("current_run_id", UUID.class)), sessionId));
+    }
     @Override public Run run(UUID sessionId, UUID runId) {
         transaction();
         return one(jdbc.query("select * from agent_run where session_id=? and id=?", this::runRow, sessionId, runId));
+    }
+    @Override public Optional<Run> findRun(UUID runId) {
+        transaction();
+        return optional(jdbc.query("select * from agent_run where id=?", this::runRow, runId));
+    }
+    @Override public Optional<UUID> currentRun(UUID sessionId) {
+        transaction();
+        return optional(jdbc.query("""
+                select id from agent_run where session_id=?
+                    and status not in ('SUCCEEDED','FAILED','CANCELLED')
+                """, (rs, row) -> rs.getObject(1, UUID.class), sessionId));
     }
     @Override public List<Event> events(UUID sessionId, long after, int limit) {
         transaction();
@@ -54,22 +104,21 @@ public final class JdbcAgentStore implements AgentStore {
                         rs.getString("type"), decode(rs.getString("payload"))), sessionId, after, limit);
     }
     @Override public Submission submit(StartRun command) {
+        return submit(command, -1);
+    }
+    @Override public Optional<Submission> replay(StartRun command) {
         transaction();
         var session = lockSession(command.sessionId());
-        if (!session.projectId().equals(command.projectId()) || !session.ownerIssuer().equals(command.callerIssuer())
-                || !session.ownerSubject().equals(command.callerSubject())) throw new Conflict();
-        var receipts = jdbc.query("""
-                select request_digest,session_id,run_id from command_receipt
-                where caller_issuer=? and caller_subject=? and project_id=? and operation='START_RUN' and idempotency_key=?
-                """, (rs, row) -> new Receipt(rs.getString(1), rs.getObject(2, UUID.class), rs.getObject(3, UUID.class)),
-                command.callerIssuer(), command.callerSubject(), command.projectId(), command.idempotencyKey());
-        if (!receipts.isEmpty()) {
-            var receipt = receipts.getFirst();
-            if (!receipt.digest().equals(command.requestDigest()) || !receipt.sessionId().equals(command.sessionId()))
-                throw new Conflict();
-            var original = run(receipt.sessionId(), receipt.runId());
-            return new Submission(original.id(), original.inputEventSequence(), true);
-        }
+        owned(session, command);
+        return replayLocked(command);
+    }
+    @Override public Submission submit(StartRun command, long expectedSessionVersion) {
+        transaction();
+        var session = lockSession(command.sessionId());
+        owned(session, command);
+        var replay = replayLocked(command);
+        if (replay.isPresent()) return replay.get();
+        if (expectedSessionVersion != -1 && session.version() != expectedSessionVersion) throw new Conflict();
         if (!"OPEN".equals(session.status())) throw new Conflict();
         long sequence = allocate(session);
         jdbc.update("""
@@ -100,6 +149,36 @@ public final class JdbcAgentStore implements AgentStore {
     }
     private Session lockSession(UUID id) {
         return one(jdbc.query("select * from agent_session where id=? for update", this::sessionRow, id));
+    }
+    private Optional<Submission> replayLocked(StartRun command) {
+        var receipt = optional(receipts(command.callerIssuer(), command.callerSubject(), command.projectId(),
+                "START_RUN", command.idempotencyKey()));
+        if (receipt.isEmpty()) return Optional.empty();
+        var originalReceipt = receipt.get();
+        if (!originalReceipt.digest().equals(command.requestDigest())
+                || !originalReceipt.sessionId().equals(command.sessionId())) throw new Conflict();
+        if (originalReceipt.runId() == null || originalReceipt.status() != 202) throw new Unavailable();
+        var originals = jdbc.query("select * from agent_run where session_id=? and id=?", this::runRow,
+                originalReceipt.sessionId(), originalReceipt.runId());
+        if (originals.size() != 1) throw new Unavailable();
+        var original = originals.getFirst();
+        if (!original.profileRevisionId().equals(command.profileRevisionId())
+                || jdbc.queryForObject("""
+                    select count(*) from session_event where session_id=? and sequence=? and run_id=? and type='USER_INPUT'
+                    """, Integer.class, original.sessionId(), original.inputEventSequence(), original.id()) != 1)
+            throw new Unavailable();
+        return Optional.of(new Submission(original.id(), original.inputEventSequence(), true));
+    }
+    private List<Receipt> receipts(String issuer, String subject, UUID projectId, String operation, UUID key) {
+        return jdbc.query("""
+                select request_digest,session_id,run_id,response_status from command_receipt
+                where caller_issuer=? and caller_subject=? and project_id=? and operation=? and idempotency_key=?
+                """, (rs, row) -> new Receipt(rs.getString(1), rs.getObject(2, UUID.class),
+                rs.getObject(3, UUID.class), rs.getInt(4)), issuer, subject, projectId, operation, key);
+    }
+    private static void owned(Session session, StartRun command) {
+        if (!session.projectId().equals(command.projectId()) || !session.ownerIssuer().equals(command.callerIssuer())
+                || !session.ownerSubject().equals(command.callerSubject())) throw new Conflict();
     }
     private long allocate(Session session) {
         jdbc.update("""
@@ -134,9 +213,13 @@ public final class JdbcAgentStore implements AgentStore {
         catch (RuntimeException failure) { throw new Unavailable(); }
     }
     private static <T> T one(List<T> rows) { if (rows.size() != 1) throw new Conflict(); return rows.getFirst(); }
+    private static <T> Optional<T> optional(List<T> rows) {
+        if (rows.size() > 1) throw new Unavailable();
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.getFirst());
+    }
     private static void transaction() {
         if (!TransactionSynchronizationManager.isActualTransactionActive())
             throw new IllegalStateException("Agent store requires an imperative transaction");
     }
-    private record Receipt(String digest, UUID sessionId, UUID runId) {}
+    private record Receipt(String digest, UUID sessionId, UUID runId, int status) {}
 }
