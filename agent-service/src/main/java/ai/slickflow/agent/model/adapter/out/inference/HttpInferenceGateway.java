@@ -193,7 +193,7 @@ public final class HttpInferenceGateway implements InferenceGateway {
         } catch (ModelFailure known) {
             throw known;
         } catch (RuntimeException unavailable) {
-            throw failure(Code.UNAVAILABLE);
+            throw failure(Code.PREFLIGHT_UNAVAILABLE);
         }
     }
 
@@ -348,15 +348,16 @@ public final class HttpInferenceGateway implements InferenceGateway {
     }
 
     private String resolveSecret(String reference) {
+        final String secret;
         try {
-            var secret = secrets.resolve(reference);
-            if (secret == null || secret.isBlank() || secret.length() > 8192
-                    || secret.chars().anyMatch(character -> character < 33 || character > 126))
-                throw failure(Code.UNAVAILABLE);
-            return secret;
+            secret = secrets.resolve(reference);
         } catch (RuntimeException unavailable) {
-            throw failure(Code.UNAVAILABLE);
+            throw failure(Code.PREFLIGHT_UNAVAILABLE);
         }
+        if (secret == null || secret.isBlank() || secret.length() > 8192
+                || secret.chars().anyMatch(character -> character < 33 || character > 126))
+            throw failure(Code.PREFLIGHT_UNAVAILABLE);
+        return secret;
     }
 
     private static void validateEndpoint(URI uri) {

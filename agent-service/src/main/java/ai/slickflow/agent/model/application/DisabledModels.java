@@ -13,6 +13,7 @@ public final class DisabledModels implements Models {
     @Override public void importProfiles() { throw disabled(); }
     @Override public ModelProfile resolve(UUID id) { throw disabled(); }
     @Override public Completion complete(UUID id, Request request) { throw disabled(); }
+    @Override public Completion completePinned(UUID id, String fingerprint, Request request) { throw disabled(); }
     @Override public QualificationReport qualify(UUID id) { throw disabled(); }
     private ModelFailure disabled() { return new ModelFailure(Code.DISABLED); }
 }

@@ -191,12 +191,14 @@ implement authenticated user commands, inference transitions or permission to
 execute. Composite foreign keys and restricted grants enforce ownership and
 immutability even across restarts. No database lock spans an external call.
 
-The step table is only a persistence foundation. Agent V1 seeds one
-`dispatch_admission` row with a free slot and fence zero. The runtime role can
+Agent V1 seeds one `dispatch_admission` row with a free slot and fence zero. The runtime role can
 read and update this row. An occupied slot requires a run, lease owner, expiry
 and positive fence. The #185 dispatcher claims the slot and transitions an eligible run in a single
 transaction. It commits one immutable inference intent with the ordered messages,
 profile fingerprint, step/token limits and deadline before calling the provider.
+The JDBC dispatch adapter owns lease and fence enforcement. It uses the session
+adapter's locks and checkpoint writer so both paths apply the same event sequence
+and outbox rules.
 Tool-policy pins, artifacts, context snapshots and tool calls are proposed.
 See the [dispatch guide](../user-guide/agent-dispatch.md) for configuration and bounds.
 See the [isolated verification and operating limits](../user-guide/agent-persistence.md).

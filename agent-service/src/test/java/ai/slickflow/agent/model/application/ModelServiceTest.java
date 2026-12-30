@@ -99,6 +99,36 @@ class ModelServiceTest {
     }
 
     @Test
+    void mismatchedFingerprintCannotSendAPinnedRequest() {
+        // Arrange
+        var profile = ModelFixtures.profile();
+        when(store.find(profile.id())).thenReturn(Optional.of(profile));
+        when(manifests.find(profile.id())).thenReturn(Optional.of(ModelFixtures.manifest(profile, true)));
+
+        // Act
+        var failure = catchThrowable(() -> models.completePinned(profile.id(), "f".repeat(64), request()));
+
+        // Assert
+        assertCode(failure, Code.INCOMPATIBLE);
+        verify(store).find(profile.id());
+        verifyNoInteractions(gateway);
+    }
+
+    @Test
+    void pinnedLookupFailureIsClassifiedAsPreflight() {
+        // Arrange
+        var id = UUID.randomUUID();
+        when(store.find(id)).thenThrow(new ModelFailure(Code.UNAVAILABLE));
+
+        // Act
+        var failure = catchThrowable(() -> models.completePinned(id, "f".repeat(64), request()));
+
+        // Assert
+        assertCode(failure, Code.PREFLIGHT_UNAVAILABLE);
+        verifyNoInteractions(gateway);
+    }
+
+    @Test
     void optInQualificationAllowsUnapprovedPinsButCannotApproveOrRewriteThem() {
         // Arrange
         var profile = ModelFixtures.profile();

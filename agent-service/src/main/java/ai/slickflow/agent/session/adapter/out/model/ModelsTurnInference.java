@@ -14,11 +14,11 @@ import ai.slickflow.agent.session.domain.TurnExecution.Rejected;
 import java.util.List;
 import java.util.OptionalLong;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 
+@RequiredArgsConstructor
 public final class ModelsTurnInference implements TurnInference {
     private final Models models;
-
-    public ModelsTurnInference(Models models) { this.models = models; }
 
     @Override public Profile resolve(UUID profileId) {
         try {
@@ -32,12 +32,11 @@ public final class ModelsTurnInference implements TurnInference {
     }
 
     @Override public Output complete(Intent intent, long deadlineNanos) {
-        if (!intent.profile().equals(resolve(intent.profile().id()))) throw new Rejected(Failure.MODEL_UNAVAILABLE);
         try {
             var request = new Request(intent.messages().stream()
                     .map(message -> new Message(Role.valueOf(message.role().name()), message.content())).toList(),
                     List.of(), false, OptionalLong.of(deadlineNanos));
-            var completion = models.complete(intent.profile().id(), request);
+            var completion = models.completePinned(intent.profile().id(), intent.profile().fingerprint(), request);
             return new Output(completion.content(), completion.usage().promptTokens(),
                     completion.usage().completionTokens(), !completion.toolCalls().isEmpty());
         } catch (ModelFailure failure) {

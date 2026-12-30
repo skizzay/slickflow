@@ -3,6 +3,7 @@ package ai.slickflow.agent.session;
 import ai.slickflow.agent.AgentDatabaseMigrator;
 import ai.slickflow.agent.session.adapter.out.persistence.JdbcAgentStore;
 import ai.slickflow.agent.session.adapter.out.persistence.JdbcAgentTransactions;
+import ai.slickflow.agent.session.adapter.out.persistence.JdbcTurnStore;
 import ai.slickflow.agent.session.application.AgentSessionService;
 import ai.slickflow.agent.session.application.port.in.AgentSessions;
 import ai.slickflow.agent.session.domain.AgentState.Checkpoint;
@@ -57,6 +58,7 @@ class SessionPersistenceIntegrationTest {
     private JdbcTemplate jdbc;
     private TransactionTemplate transactions;
     private JdbcAgentStore store;
+    private JdbcTurnStore turns;
     private AgentSessions sessions;
     private Session session;
     private Profile profile;
@@ -84,6 +86,7 @@ class SessionPersistenceIntegrationTest {
         var manager = new JdbcTransactionManager(runtime);
         transactions = new TransactionTemplate(manager);
         store = new JdbcAgentStore(jdbc);
+        turns = new JdbcTurnStore(jdbc);
         sessions = new AgentSessionService(store, new JdbcAgentTransactions(manager));
         session = new Session(UUID.randomUUID(), UUID.randomUUID(), "fixture-issuer", "fixture-owner",
                 "Disposable session", "OPEN", 0, 1);
@@ -134,7 +137,7 @@ class SessionPersistenceIntegrationTest {
         var first = sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
         var second = sessions.submit(command(another, UUID.randomUUID(), "c".repeat(64)));
         var competitorSource = new DriverManagerDataSource(url, runtimeRole, runtimePassword);
-        var competitor = new JdbcAgentStore(new JdbcTemplate(competitorSource));
+        var competitor = new JdbcTurnStore(new JdbcTemplate(competitorSource));
         var competitorTx = new TransactionTemplate(new JdbcTransactionManager(competitorSource));
         var signal = new CountDownLatch(1);
 
@@ -143,7 +146,7 @@ class SessionPersistenceIntegrationTest {
         try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
             var left = threads.submit(() -> {
                 await(signal);
-                return transactions.execute(status -> store.claim(UUID.randomUUID()));
+                return transactions.execute(status -> turns.claim(UUID.randomUUID()));
             });
             var right = threads.submit(() -> {
                 await(signal);
@@ -154,8 +157,8 @@ class SessionPersistenceIntegrationTest {
                     .flatMap(Optional::stream).toList();
         }
         var winner = claims.getFirst();
-        transactions.executeWithoutResult(status -> store.fail(winner, Failure.MODEL_UNAVAILABLE));
-        var next = transactions.execute(status -> store.claim(UUID.randomUUID())).orElseThrow();
+        transactions.executeWithoutResult(status -> turns.fail(winner, Failure.MODEL_UNAVAILABLE));
+        var next = transactions.execute(status -> turns.claim(UUID.randomUUID())).orElseThrow();
 
         // Assert
         assertThat(claims).singleElement().satisfies(claim -> assertThat(claim.run().id()).isEqualTo(first.runId()));
@@ -170,9 +173,9 @@ class SessionPersistenceIntegrationTest {
         sessions.create(another);
         var first = sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
         var second = sessions.submit(command(another, UUID.randomUUID(), "c".repeat(64)));
-        var claim = transactions.execute(status -> store.claim(UUID.randomUUID())).orElseThrow();
+        var claim = transactions.execute(status -> turns.claim(UUID.randomUUID())).orElseThrow();
         var intent = intent(claim);
-        transactions.execute(status -> store.prepare(claim, intent));
+        transactions.execute(status -> turns.prepare(claim, intent));
         var wrongOwner = new Claim(claim.run(), UUID.randomUUID(), claim.fence(), claim.deadline());
         var wrongFence = new Claim(claim.run(), claim.owner(), claim.fence() + 1, claim.deadline());
         var run = claim.run();
@@ -189,7 +192,7 @@ class SessionPersistenceIntegrationTest {
         var expired = new Claim(claim.run(), claim.owner(), claim.fence(), jdbc.queryForObject(
                 "select lease_expires_at from dispatch_admission", OffsetDateTime.class).toInstant());
         var expiredRejected = catchThrowable(() -> finish(expired, intent));
-        var replacement = transactions.execute(status -> store.claim(UUID.randomUUID()));
+        var replacement = transactions.execute(status -> turns.claim(UUID.randomUUID()));
 
         // Assert
         assertThat(List.of(ownerRejected, fenceRejected, versionRejected, unfenced, expiredRejected))
@@ -206,14 +209,14 @@ class SessionPersistenceIntegrationTest {
     void preparationRequiresSufficientDatabaseTimeAndAnImmutablePinnedManifest() {
         // Arrange
         sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
-        var claim = transactions.execute(status -> store.claim(UUID.randomUUID())).orElseThrow();
+        var claim = transactions.execute(status -> turns.claim(UUID.randomUUID())).orElseThrow();
         var intent = intent(claim);
         var wrongPin = new Intent(intent.stepId(), new TurnExecution.Profile(profile.id(), "c".repeat(64), 4096, 64, 500),
                 intent.messages(), intent.deadline());
 
         // Act
-        var invalidPin = catchThrowable(() -> transactions.execute(status -> store.prepare(claim, wrongPin)));
-        var prepared = transactions.execute(status -> store.prepare(claim, intent));
+        var invalidPin = catchThrowable(() -> transactions.execute(status -> turns.prepare(claim, wrongPin)));
+        var prepared = transactions.execute(status -> turns.prepare(claim, intent));
         var rewritten = catchThrowable(() -> jdbc.update("update run_step set input_manifest='replacement'"));
         jdbc.update("update dispatch_admission set lease_expires_at=clock_timestamp() + interval '20 seconds'");
         var nearlyExpired = new Claim(claim.run(), claim.owner(), claim.fence(), jdbc.queryForObject(
@@ -221,7 +224,7 @@ class SessionPersistenceIntegrationTest {
         var slowIntent = new Intent(UUID.randomUUID(),
                 new TurnExecution.Profile(profile.id(), profile.digest(), 4096, 64, 30000),
                 intent.messages(), nearlyExpired.deadline());
-        var enoughTime = transactions.execute(status -> store.prepare(nearlyExpired, slowIntent));
+        var enoughTime = transactions.execute(status -> turns.prepare(nearlyExpired, slowIntent));
 
         // Assert
         assertThat(invalidPin).isInstanceOf(Conflict.class);
@@ -235,13 +238,13 @@ class SessionPersistenceIntegrationTest {
     void rollbackKeepsAdmissionAndDiscardsAssistantOutputAndOutboxTogether() {
         // Arrange
         var run = sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
-        var claim = transactions.execute(status -> store.claim(UUID.randomUUID())).orElseThrow();
+        var claim = transactions.execute(status -> turns.claim(UUID.randomUUID())).orElseThrow();
         var intent = intent(claim);
-        transactions.execute(status -> store.prepare(claim, intent));
+        transactions.execute(status -> turns.prepare(claim, intent));
 
         // Act
         transactions.executeWithoutResult(status -> {
-            store.succeed(claim, intent, new Output("result", 8, 2, false));
+            turns.succeed(claim, intent, new Output("result", 8, 2, false));
             status.setRollbackOnly();
         });
 
@@ -259,7 +262,7 @@ class SessionPersistenceIntegrationTest {
     }
 
     private void finish(Claim claim, Intent intent) {
-        transactions.executeWithoutResult(status -> store.succeed(claim, intent, new Output("result", 8, 2, false)));
+        transactions.executeWithoutResult(status -> turns.succeed(claim, intent, new Output("result", 8, 2, false)));
     }
 
     @Test

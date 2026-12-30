@@ -503,7 +503,7 @@ class HttpInferenceGatewayTest {
 
         // Assert
         assertThat(failure)
-                .isInstanceOf(ModelFailure.class).hasMessage("Model operation failed: UNAVAILABLE")
+                .isInstanceOf(ModelFailure.class).hasMessage("Model operation failed: PREFLIGHT_UNAVAILABLE")
                 .hasNoCause();
         assertThat(requests.get()).isZero();
     }

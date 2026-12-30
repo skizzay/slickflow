@@ -221,6 +221,9 @@ abstract class AgentApiFixture {
                     return PROFILE;
                 }
                 @Override public Completion complete(UUID id, Request request) { throw new AssertionError("API must never invoke inference"); }
+                @Override public Completion completePinned(UUID id, String fingerprint, Request request) {
+                    throw new AssertionError("API must never invoke inference");
+                }
                 @Override public QualificationReport qualify(UUID id) { throw new AssertionError("API must never qualify a deployment"); }
             };
         }

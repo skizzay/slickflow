@@ -19,7 +19,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import lombok.RequiredArgsConstructor;
 
+@RequiredArgsConstructor
 public final class TurnDispatcher implements DispatchTurns {
     private static final String INSTRUCTION = "Respond to the user's request.";
     private static final int MAX_CONTEXT_CHARS = 65536;
@@ -29,13 +31,6 @@ public final class TurnDispatcher implements DispatchTurns {
     private final TransactionBoundary transactions;
     private final TurnInference inference;
     private final UUID owner;
-
-    public TurnDispatcher(TurnStore store, TransactionBoundary transactions, TurnInference inference, UUID owner) {
-        this.store = store;
-        this.transactions = transactions;
-        this.inference = inference;
-        this.owner = owner;
-    }
 
     @Override public boolean dispatchOnce() {
         var claim = transactions.required(() -> store.claim(owner));
@@ -68,7 +63,7 @@ public final class TurnDispatcher implements DispatchTurns {
         var intent = new Intent(UUID.randomUUID(), profile, messages(context), claim.deadline());
         // The store reserves five seconds beyond the provider timeout using DB time.
         // Count from before preparation so a slow commit cannot extend the call budget.
-        long callDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(profile.timeoutMillis() + 4000L);
+        long callDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(intent.maximumCallWindowMillis());
         if (!transactions.required(() -> store.prepare(claim, intent))) {
             fail(claim, Failure.WALL_TIME_BUDGET);
             return;

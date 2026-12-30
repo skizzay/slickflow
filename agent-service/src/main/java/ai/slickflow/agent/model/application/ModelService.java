@@ -30,7 +30,22 @@ public final class ModelService implements Models {
         return profile;
     }
     @Override public Completion complete(UUID id, Request request) {
-        var profile = resolve(id);
+        return complete(resolve(id), request);
+    }
+
+    @Override public Completion completePinned(UUID id, String fingerprint, Request request) {
+        ModelProfile profile;
+        try {
+            profile = resolve(id);
+        } catch (ModelFailure failure) {
+            if (failure.code() != Code.UNAVAILABLE) throw failure;
+            throw new ModelFailure(Code.PREFLIGHT_UNAVAILABLE);
+        }
+        if (!profile.fingerprint().equals(fingerprint)) throw new ModelFailure(Code.INCOMPATIBLE);
+        return complete(profile, request);
+    }
+
+    private Completion complete(ModelProfile profile, Request request) {
         if (request == null) throw new ModelFailure(Code.INVALID_REQUEST);
         if ((!request.tools().isEmpty() && !profile.capabilities().toolCalling())
                 || (request.jsonObject() && !profile.capabilities().jsonObject())) throw new ModelFailure(Code.INCOMPATIBLE);

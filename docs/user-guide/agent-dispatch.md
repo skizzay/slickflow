@@ -57,6 +57,10 @@ commits a sanitized `RUN_FAILED` checkpoint and releases the slot. The dispatche
 sends no tool definitions and rejects any response that requests a tool. It
 never commits partial assistant text or tool intents.
 
+An unavailable pinned profile or inference credential fails before the request
+is sent, so that failure releases the slot. The model use case verifies the
+persisted profile fingerprint when it resolves the profile for execution.
+
 A timeout, interrupted transport, oversized response or lease expiry can leave
 the provider executing. The agent records `RUN_RECONCILING`, keeps the slot, and
 admits no replacement. The original worker cannot commit after expiry. Restart
@@ -75,5 +79,5 @@ bounded request and checks the result and outbox. Persistence tests cover races
 between sessions and instances, fencing, expiry and rollback. These fixtures
 exercise the dispatch contract without qualifying a live model.
 
-The poller uses a Lombok-generated instance logger. Maven runs Lombok during
-compilation and excludes it from the packaged agent artifacts.
+The poller uses a Lombok-generated constructor and instance logger. Maven runs
+Lombok during compilation and excludes it from the packaged agent artifacts.
