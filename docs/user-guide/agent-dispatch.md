@@ -74,3 +74,6 @@ poller, observes the committed manifest from the provider side, verifies the
 bounded request and checks the result and outbox. Persistence tests cover races
 between sessions and instances, fencing, expiry and rollback. These fixtures
 exercise the dispatch contract without qualifying a live model.
+
+The poller uses a Lombok-generated instance logger. Maven runs Lombok during
+compilation and excludes it from the packaged agent artifacts.

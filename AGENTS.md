@@ -21,6 +21,7 @@ Create child stories only after the owner has reviewed the corresponding Epic an
 Favor deterministic scheduling and state transitions over AI-generated control decisions. Design retries for idempotency and recovery.
 
 Java conventions: use explicit imports for types instead of fully qualified class names in code, including tests; qualify a name only to resolve an actual collision. Use YAML for Spring configuration. Use Spring WebFlux for the HTTP layer; keep blocking JDBC/Flowable operations off reactive event-loop threads and preserve imperative transaction boundaries.
+In the agent module, use Lombok for generated fields where applicable. Use `@Slf4j` for loggers. The module's Lombok configuration generates instance loggers.
 
 Java tests: use JUnit 5 for new tests, with explicit Arrange, Act and Assert comment headings. Prefer MockitoExtension with annotated mocks and injection over manual mock creation. Keep framework-free unit tests distinct from disposable real-PostgreSQL integration tests; database guarantees require integration verification.
 

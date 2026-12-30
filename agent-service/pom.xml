@@ -4,6 +4,7 @@
   <artifactId>agent-service</artifactId>
   <properties><junit-jupiter.version>5.14.1</junit-jupiter.version></properties>
   <dependencies>
+    <dependency><groupId>org.projectlombok</groupId><artifactId>lombok</artifactId><scope>provided</scope></dependency>
     <dependency><groupId>org.yaml</groupId><artifactId>snakeyaml</artifactId></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-webflux</artifactId></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-jdbc</artifactId></dependency>
@@ -16,9 +17,21 @@
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
     <dependency><groupId>com.tngtech.archunit</groupId><artifactId>archunit</artifactId><version>1.5.1</version><scope>test</scope></dependency>
   </dependencies>
-  <build><plugins><plugin>
+  <build><plugins>
+    <plugin>
+      <groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId>
+      <configuration>
+        <annotationProcessorPaths>
+          <path><groupId>org.projectlombok</groupId><artifactId>lombok</artifactId><version>${lombok.version}</version></path>
+        </annotationProcessorPaths>
+      </configuration>
+    </plugin>
+    <plugin>
     <groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId>
-    <configuration><mainClass>ai.slickflow.agent.AgentApplication</mainClass></configuration>
+    <configuration>
+      <mainClass>ai.slickflow.agent.AgentApplication</mainClass>
+      <excludes><exclude><groupId>org.projectlombok</groupId><artifactId>lombok</artifactId></exclude></excludes>
+    </configuration>
     <executions><execution><id>migration-artifact</id><goals><goal>repackage</goal></goals>
       <configuration><classifier>migrate</classifier><mainClass>ai.slickflow.agent.AgentDatabaseMigrator</mainClass></configuration>
     </execution>
