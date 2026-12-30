@@ -43,7 +43,10 @@ as `70a896946cc031058ec428d19760b6f7bc35e97e`. #183 delivered through PR #199, m
 `abac589da742c1f2819bf125a3caadf767c5caa8`; live qualification remains an operating
 gate. #184 delivered gated authenticated metadata and submission routes through
 PR #200, merged as `20677433bbf2086f387f03bfa89b3437b3fe5be8`.
-#185 starts from that merged epic commit and adds the [bounded turn dispatcher](../user-guide/agent-dispatch.md). The [foundation guide](../user-guide/agent-persistence.md)
+#185 delivered the [bounded turn dispatcher](../user-guide/agent-dispatch.md)
+through PR #201, merged as `543ce279ccd069caa4aa33b18aafccd002ab100e`.
+#186 starts from that commit and distinguishes lease expiry before a committed
+inference intent from expiry after intent. The [foundation guide](../user-guide/agent-persistence.md)
 describes storage limits; the [model guide](../user-guide/agent-model-profiles.md)
 describes disabled-by-default registry/inference foundations and pending live qualification. All subsequent capabilities and final Epic
 integration still require their own delivery and review.

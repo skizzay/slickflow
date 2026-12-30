@@ -137,7 +137,12 @@ public final class JdbcTurnStore implements TurnStore {
         var run = one(jdbc.query("select * from agent_run where id=?", sessions::runRow, runId));
         var session = sessions.lockSession(run.sessionId());
         var current = sessions.lockRun(runId);
-        if (current.status() == RunStatus.RUNNING) recordFailure(session, current, "LEASE_EXPIRED", true);
+        if (current.status() != RunStatus.RUNNING) return;
+        // The admission lock serializes this observation with every inference-intent write.
+        boolean prepared = Boolean.TRUE.equals(jdbc.queryForObject("""
+                select exists(select 1 from run_step where run_id=? and kind='INFERENCE')
+                """, Boolean.class, runId));
+        recordFailure(session, current, prepared ? "LEASE_EXPIRED" : "LEASE_EXPIRED_BEFORE_INFERENCE", true);
     }
 
     private void recordFailure(Session session, Run run, String reason, boolean uncertain) {

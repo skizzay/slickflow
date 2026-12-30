@@ -446,7 +446,7 @@ a terminal destination.
 | Internal checkpoint committed | #182 appends the event, advances checkpoint/version and adds outbox. Admitted runs require #185 lease guards. |
 | Pause, resume, cancel or archive command accepted | Proposed durable intent/receipt and guarded transition; acceptance does not claim external execution has stopped. |
 | Validated inference result or known failure | #185 commits the checkpoint, outbox and admission release together. Tool progress is proposed. |
-| Lease expiry or uncertain inference outcome | #185 records reconciliation and retains capacity. Restart preserves the slot. Verified recovery is proposed. |
+| Lease expiry or uncertain inference outcome | The dispatcher records reconciliation and retains capacity. Expiry before any committed inference intent is recorded separately as recovery evidence. Restart preserves the slot. Verified recovery is proposed. |
 | Read, reconnect or exact command replay | Preserve state and history; replay returns the stored receipt and appends no duplicate event. |
 
 The accepted initial capacity is one active run across all sessions and instances

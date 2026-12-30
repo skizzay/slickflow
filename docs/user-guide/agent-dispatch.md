@@ -65,6 +65,10 @@ A timeout, interrupted transport, oversized response or lease expiry can leave
 the provider executing. The agent records `RUN_RECONCILING`, keeps the slot, and
 admits no replacement. The original worker cannot commit after expiry. Restart
 preserves the database record and does not retry an uncertain turn.
+An expiry checkpoint records `LEASE_EXPIRED_BEFORE_INFERENCE` when the
+admission lock confirms there is no persisted inference intent for the run.
+If an intent exists, it records `LEASE_EXPIRED`. Both paths retain the slot
+until recovery can decide how to proceed.
 [#186](https://github.com/skizzay/slickflow/issues/186) owns safe recovery and
 pause/cancel behavior. An expired lease alone is insufficient evidence to free
 the slot.
