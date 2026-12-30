@@ -9,6 +9,8 @@ slickflow:
   agent:
     api:
       enabled: false
+    dispatch:
+      enabled: false
     models:
       enabled: false
       registry-path: ${SLICKFLOW_AGENT_MODEL_REGISTRY:}

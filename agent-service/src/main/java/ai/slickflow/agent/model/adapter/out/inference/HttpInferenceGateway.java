@@ -42,6 +42,7 @@ import java.util.concurrent.TimeoutException;
 import tools.jackson.core.StreamReadConstraints;
 import tools.jackson.core.StreamReadFeature;
 import tools.jackson.core.json.JsonFactory;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -66,7 +67,7 @@ public final class HttpInferenceGateway implements InferenceGateway {
         var factory = JsonFactory.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
                 .streamReadConstraints(StreamReadConstraints.builder().maxNestingDepth(32)
                         .maxStringLength(1_048_576).maxNumberLength(128).build()).build();
-        json = new JsonMapper(factory);
+        json = JsonMapper.builder(factory).enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
     }
 
     /** Concrete protocol compatibility belongs to this adapter, not the agent core. */
@@ -127,11 +128,16 @@ public final class HttpInferenceGateway implements InferenceGateway {
         });
         if (!capacity.slots().tryAcquire()) throw failure(Code.OVERLOADED);
         try {
-            var deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(profile.limits().timeoutMillis());
+            long started = System.nanoTime();
+            long limit = TimeUnit.MILLISECONDS.toNanos(profile.limits().timeoutMillis());
+            if (request.deadlineNanos().isPresent())
+                limit = Math.min(limit, request.deadlineNanos().getAsLong() - started);
+            if (limit <= 0) throw failure(Code.DEADLINE);
+            long deadline = started + limit;
             var body = encode(profile, request, forcedTool);
             if (body.length > profile.limits().maxRequestBytes()) throw failure(Code.INVALID_REQUEST);
             var builder = HttpRequest.newBuilder(endpoint.resolve("/v1/chat/completions"))
-                    .timeout(Duration.ofMillis(profile.limits().timeoutMillis()))
+                    .timeout(Duration.ofNanos(limit))
                     .header("Content-Type", "application/json")
                     .header("Accept", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofByteArray(body));
@@ -139,19 +145,18 @@ public final class HttpInferenceGateway implements InferenceGateway {
                 var token = resolveSecret(profile.secretReference());
                 builder.header("Authorization", "Bearer " + token);
             }
-            if (System.nanoTime() >= deadline) throw failure(Code.TIMEOUT);
-            if (System.nanoTime() >= deadline) throw failure(Code.TIMEOUT);
+            if (deadline - System.nanoTime() <= 0) throw failure(Code.DEADLINE);
             var subscriber = new BoundedBody(profile.limits().maxResponseBytes());
             var pending = client.sendAsync(builder.build(), info -> subscriber);
             try {
                 var response = pending.get(Math.max(1, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
-                if (System.nanoTime() > deadline) throw failure(Code.TIMEOUT);
+                if (deadline - System.nanoTime() <= 0) throw failure(Code.TIMEOUT);
                 if (response.statusCode() != 200) throw failure(Code.UNAVAILABLE);
                 var contentType = response.headers().firstValue("Content-Type").orElse("");
                 if (!contentType.split(";", 2)[0].trim().equalsIgnoreCase("application/json"))
                     throw failure(Code.MALFORMED_OUTPUT);
                 var completion = decode(profile, request, response.body());
-                if (System.nanoTime() > deadline) throw failure(Code.TIMEOUT);
+                if (deadline - System.nanoTime() <= 0) throw failure(Code.TIMEOUT);
                 return completion;
             } catch (TimeoutException timedOut) {
                 throw failure(Code.TIMEOUT);
@@ -188,7 +193,7 @@ public final class HttpInferenceGateway implements InferenceGateway {
         } catch (ModelFailure known) {
             throw known;
         } catch (RuntimeException unavailable) {
-            throw failure(Code.UNAVAILABLE);
+            throw failure(Code.PREFLIGHT_UNAVAILABLE);
         }
     }
 
@@ -238,6 +243,7 @@ public final class HttpInferenceGateway implements InferenceGateway {
         var message = choice.path("message");
         if (!message.isObject() || !"assistant".equals(text(message.get("role")))) throw failure(Code.MALFORMED_OUTPUT);
         var finish = text(choice.get("finish_reason"));
+        if ("length".equals(finish)) throw failure(Code.TOKEN_LIMIT);
         if (!"stop".equals(finish) && !"tool_calls".equals(finish)) throw failure(Code.MALFORMED_OUTPUT);
         var contentNode = message.get("content");
         String content = contentNode == null || contentNode.isNull() ? "" : text(contentNode);
@@ -252,7 +258,7 @@ public final class HttpInferenceGateway implements InferenceGateway {
         if (completion > profile.limits().maxOutputTokens()
                 || prompt > profile.limits().contextTokens()
                 || completion > profile.limits().contextTokens() - prompt)
-            throw failure(Code.MALFORMED_OUTPUT);
+            throw failure(Code.TOKEN_LIMIT);
         // Deliberately never copy reasoning/reasoning_content or unknown provider fields.
         try { return new Completion(content, toolCalls, new Usage(prompt, completion)); }
         catch (ModelFailure malformed) { throw failure(Code.MALFORMED_OUTPUT); }
@@ -342,15 +348,16 @@ public final class HttpInferenceGateway implements InferenceGateway {
     }
 
     private String resolveSecret(String reference) {
+        final String secret;
         try {
-            var secret = secrets.resolve(reference);
-            if (secret == null || secret.isBlank() || secret.length() > 8192
-                    || secret.chars().anyMatch(character -> character < 33 || character > 126))
-                throw failure(Code.UNAVAILABLE);
-            return secret;
+            secret = secrets.resolve(reference);
         } catch (RuntimeException unavailable) {
-            throw failure(Code.UNAVAILABLE);
+            throw failure(Code.PREFLIGHT_UNAVAILABLE);
         }
+        if (secret == null || secret.isBlank() || secret.length() > 8192
+                || secret.chars().anyMatch(character -> character < 33 || character > 126))
+            throw failure(Code.PREFLIGHT_UNAVAILABLE);
+        return secret;
     }
 
     private static void validateEndpoint(URI uri) {
@@ -388,7 +395,7 @@ public final class HttpInferenceGateway implements InferenceGateway {
         @Override public void onNext(List<ByteBuffer> chunks) {
             for (var chunk : chunks) {
                 if (chunk.remaining() > maximum - bytes.size()) {
-                    result.completeExceptionally(failure(Code.MALFORMED_OUTPUT));
+                    result.completeExceptionally(failure(Code.RESPONSE_LIMIT));
                     cancel();
                     return;
                 }

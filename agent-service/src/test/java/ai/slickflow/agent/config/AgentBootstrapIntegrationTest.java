@@ -2,26 +2,41 @@ package ai.slickflow.agent.config;
 
 import ai.slickflow.agent.AgentApplication;
 import ai.slickflow.agent.AgentDatabaseMigrator;
+import ai.slickflow.agent.model.ModelFixtures;
 import ai.slickflow.agent.model.application.DisabledModels;
 import ai.slickflow.agent.model.application.ModelService;
 import ai.slickflow.agent.model.application.port.in.Models;
+import ai.slickflow.agent.model.domain.DeploymentManifest;
+import ai.slickflow.agent.model.domain.ModelDigests;
 import ai.slickflow.agent.model.domain.ModelFailure;
 import ai.slickflow.agent.model.domain.ModelFailure.Code;
+import ai.slickflow.agent.model.domain.ModelProfile;
+import ai.slickflow.agent.session.application.port.in.AgentSessions;
+import ai.slickflow.agent.session.domain.AgentState.RunStatus;
+import ai.slickflow.agent.session.domain.AgentState.Session;
+import ai.slickflow.agent.session.domain.AgentState.StartRun;
+import com.sun.net.httpserver.HttpServer;
 import com.zaxxer.hikari.HikariDataSource;
+import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.sql.DriverManager;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.WebApplicationType;
@@ -32,6 +47,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
@@ -117,7 +135,7 @@ class AgentBootstrapIntegrationTest {
                 .containsEntry("port", "8081").containsEntry("exposedEndpoints", "health")
                 .containsEntry("runCount", 0).containsEntry("modelsDisabled", true);
         assertThat(restarted).isEqualTo(first);
-        assertThat(tableCount).isEqualTo(8);
+        assertThat(tableCount).isEqualTo(9);
         assertThat(migrationCount).isEqualTo(1);
         assertThat(sentinel).isEqualTo("untouched-fixture");
     }
@@ -320,6 +338,197 @@ class AgentBootstrapIntegrationTest {
         assertThat(failure).isInstanceOf(RuntimeException.class);
         assertThat(admin.queryForObject("select count(*) from agent.agent_session", Integer.class)).isZero();
     }
+
+    @Test
+    void dispatchPollsThroughHttpAndPersistsExactTurnAndBoundedHistory(@TempDir Path temp) throws Exception {
+        // Arrange
+        migrate();
+        var profile = ModelFixtures.profile();
+        var json = new JsonMapper();
+        var calls = new LinkedBlockingQueue<ProviderCall>();
+        var endpoint = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        endpoint.createContext("/v1/chat/completions", exchange -> {
+            try (exchange) {
+                var observed = json.readTree(exchange.getRequestBody().readAllBytes());
+                // A separate JDBC connection can see the intent while HTTP is still in flight.
+                var manifest = admin.queryForObject("""
+                        select input_manifest from agent.run_step where status='RUNNING'
+                        """, String.class);
+                calls.add(new ProviderCall(observed, json.readTree(manifest)));
+                var body = completion("fixture-model", "stop").getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+            }
+        });
+        endpoint.start();
+        try {
+            var settings = modelSettings(temp, profile, endpoint);
+            var session = fixtureSession();
+            UUID first;
+            RunStatus beforeStart;
+            try (var context = start(runtimeRole, false, settings)) {
+                var sessions = context.getBean(AgentSessions.class);
+                sessions.create(session);
+                first = submit(sessions, session, profile.id(), "First question");
+                beforeStart = sessions.run(session.id(), first).status();
+            }
+
+            // Act
+            try (var context = start(runtimeRole, false, withDispatch(settings))) {
+                var sessions = context.getBean(AgentSessions.class);
+                var firstState = awaitStatus(sessions, session, first, RunStatus.SUCCEEDED);
+                var second = submit(sessions, session, profile.id(), "Second question");
+                var secondState = awaitStatus(sessions, session, second, RunStatus.SUCCEEDED);
+                var initial = calls.poll(1, TimeUnit.SECONDS);
+                var followup = calls.poll(1, TimeUnit.SECONDS);
+                var events = sessions.events(session.id(), 0, 10);
+
+                // Assert
+                assertThat(beforeStart).isEqualTo(RunStatus.QUEUED);
+                assertThat(firstState).isEqualTo(RunStatus.SUCCEEDED);
+                assertThat(secondState).isEqualTo(RunStatus.SUCCEEDED);
+                assertThat(initial).isNotNull();
+                assertThat(followup).isNotNull();
+                assertThat(initial.request().path("messages").size()).isEqualTo(2);
+                assertThat(followup.request().path("messages").size()).isEqualTo(4);
+                assertThat(followup.request().path("messages").get(1).path("content").stringValue()).isEqualTo("First question");
+                assertThat(followup.request().path("messages").get(2).path("role").stringValue()).isEqualTo("assistant");
+                assertThat(followup.request().path("messages").get(2).path("content").stringValue()).isEqualTo("Fixture answer");
+                for (var call : List.of(initial, followup)) {
+                    assertThat(call.request().path("model").stringValue()).isEqualTo("fixture-model");
+                    assertThat(call.request().path("max_tokens").intValue()).isEqualTo(64);
+                    assertThat(call.request().has("tools")).isFalse();
+                    assertThat(call.manifest().path("profile").path("fingerprint").stringValue()).isEqualTo(profile.fingerprint());
+                    assertThat(call.manifest().path("stepLimit").intValue()).isEqualTo(1);
+                    assertThat(call.manifest().path("deadline").stringValue()).isNotBlank();
+                    var intended = call.manifest().path("messages");
+                    var sent = call.request().path("messages");
+                    assertThat(intended.size()).isEqualTo(sent.size());
+                    for (int i = 0; i < intended.size(); i++) {
+                        assertThat(intended.get(i).path("role").stringValue()).isEqualToIgnoringCase(sent.get(i).path("role").stringValue());
+                        assertThat(intended.get(i).path("content")).isEqualTo(sent.get(i).path("content"));
+                    }
+                }
+                assertThat(events.stream().map(event -> event.type())).containsExactly(
+                        "USER_INPUT", "ASSISTANT_OUTPUT", "USER_INPUT", "ASSISTANT_OUTPUT");
+                assertThat(events.getLast().payload()).containsEntry("content", "Fixture answer")
+                        .containsEntry("promptTokens", "8").containsEntry("completionTokens", "3");
+                assertThat(admin.queryForObject("select count(*) from agent.outbox", Integer.class)).isEqualTo(4);
+                assertThat(admin.queryForObject("select run_id from agent.dispatch_admission", UUID.class)).isNull();
+                assertThat(calls).isEmpty();
+            }
+        } finally {
+            endpoint.stop(0);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"wrong-model", "length", "unavailable"})
+    void invalidOrUncertainHttpResultsNeverCommitAResultOrToolIntent(String outcome, @TempDir Path temp) throws Exception {
+        // Arrange
+        migrate();
+        var profile = ModelFixtures.profile();
+        var endpoint = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        endpoint.createContext("/v1/chat/completions", exchange -> {
+            try (exchange) {
+                exchange.getRequestBody().readAllBytes();
+                var body = completion("wrong-model".equals(outcome) ? outcome : "fixture-model",
+                        "length".equals(outcome) ? outcome : "stop").getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders("unavailable".equals(outcome) ? 503 : 200, body.length);
+                exchange.getResponseBody().write(body);
+            }
+        });
+        endpoint.start();
+        try (var context = start(runtimeRole, false, withDispatch(modelSettings(temp, profile, endpoint)))) {
+            var sessions = context.getBean(AgentSessions.class);
+            var session = fixtureSession();
+            sessions.create(session);
+            boolean uncertain = "unavailable".equals(outcome);
+            var expectedState = uncertain ? RunStatus.RECONCILING : RunStatus.FAILED;
+
+            // Act
+            var run = submit(sessions, session, profile.id(), "Synthetic question");
+            var state = awaitStatus(sessions, session, run, expectedState);
+            var events = sessions.events(session.id(), 0, 10);
+
+            // Assert
+            assertThat(state).isEqualTo(expectedState);
+            assertThat(events.stream().map(event -> event.type())).containsExactly("USER_INPUT",
+                    uncertain ? "RUN_RECONCILING" : "RUN_FAILED");
+            assertThat(events.getLast().payload()).containsOnlyKeys("reason").containsEntry("reason",
+                    switch (outcome) {
+                        case "wrong-model" -> "INVALID_OUTPUT";
+                        case "length" -> "TOKEN_BUDGET";
+                        default -> "INFERENCE_UNCERTAIN";
+                    });
+            assertThat(admin.queryForObject("select run_id from agent.dispatch_admission", UUID.class))
+                    .isEqualTo(uncertain ? run : null);
+            assertThat(admin.queryForObject("select kind from agent.run_step", String.class)).isEqualTo("INFERENCE");
+        } finally {
+            endpoint.stop(0);
+        }
+    }
+
+    @Test
+    void dispatchOptInWithoutModelsFailsClosed() {
+        // Arrange
+        migrate();
+
+        // Act
+        var failure = catchThrowable(() -> start(runtimeRole, false, "--slickflow.agent.dispatch.enabled=true"));
+
+        // Assert
+        assertThat(failure).isInstanceOf(RuntimeException.class);
+        assertThat(admin.queryForObject("select fence from agent.dispatch_admission", Long.class)).isZero();
+    }
+
+    private Session fixtureSession() {
+        return new Session(UUID.randomUUID(), UUID.randomUUID(), "fixture-issuer", "fixture-subject", "Test", "OPEN", 0, 1);
+    }
+
+    private UUID submit(AgentSessions sessions, Session session, UUID profileId, String message) {
+        return sessions.submit(new StartRun(session.id(), UUID.randomUUID(), profileId, session.projectId(),
+                session.ownerIssuer(), session.ownerSubject(), UUID.randomUUID(), "a".repeat(64),
+                Map.of("message", message))).runId();
+    }
+
+    private RunStatus awaitStatus(AgentSessions sessions, Session session, UUID runId, RunStatus expected) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        RunStatus state;
+        do {
+            state = sessions.run(session.id(), runId).status();
+            if (state == expected || state.terminal() || state == RunStatus.RECONCILING) return state;
+            Thread.sleep(25);
+        } while (deadline - System.nanoTime() > 0);
+        return state;
+    }
+
+    private String[] modelSettings(Path temp, ModelProfile profile, HttpServer server) throws Exception {
+        String origin = "http://127.0.0.1:" + server.getAddress().getPort();
+        var deployment = new DeploymentManifest(profile.id(), profile.fingerprint(), profile.endpointAlias(),
+                ModelDigests.sha256(origin), profile.identity(), profile.capabilities(), true, "synthetic-only");
+        var registry = Files.writeString(temp.resolve("fixture.json"), new JsonMapper().writeValueAsString(Map.of(
+                "endpoints", Map.of(profile.endpointAlias(), origin), "profiles", List.of(profile), "deployments", List.of(deployment))));
+        return new String[]{"--slickflow.agent.models.enabled=true", "--slickflow.agent.models.allow-http-loopback=true",
+                "--slickflow.agent.models.registry-path=" + registry};
+    }
+
+    private String[] withDispatch(String[] settings) {
+        var args = new ArrayList<>(List.of(settings));
+        args.add("--slickflow.agent.dispatch.enabled=true");
+        return args.toArray(String[]::new);
+    }
+
+    private static String completion(String model, String finish) {
+        return """
+                {"model":"%s","choices":[{"finish_reason":"%s","message":{"role":"assistant","content":"Fixture answer"}}],
+                 "usage":{"prompt_tokens":8,"completion_tokens":3}}
+                """.formatted(model, finish);
+    }
+
+    private record ProviderCall(JsonNode request, JsonNode manifest) {}
 
     private Map<String, Object> runtimeSnapshot() {
         try (var context = start(runtimeRole, false)) {

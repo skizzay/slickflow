@@ -42,6 +42,20 @@ create unique index one_nonterminal_run_per_session on agent_run(session_id)
     where status not in ('SUCCEEDED', 'FAILED', 'CANCELLED');
 create index agent_run_status_order on agent_run(status, created_at, id);
 
+create table dispatch_admission (
+    singleton boolean primary key default true check (singleton),
+    run_id uuid references agent_run(id),
+    lease_owner uuid,
+    lease_expires_at timestamptz,
+    fence bigint not null default 0 check (fence >= 0),
+    check (
+        (run_id is null and lease_owner is null and lease_expires_at is null)
+        or (run_id is not null and lease_owner is not null and lease_expires_at is not null and fence > 0)
+    )
+);
+
+insert into dispatch_admission default values;
+
 create table session_event (
     session_id uuid not null references agent_session(id),
     sequence bigint not null check (sequence > 0),
@@ -135,7 +149,7 @@ create trigger agent_session_identity before update on agent_session for each ro
 create trigger agent_run_identity before update on agent_run for each row
     execute function protect_agent_identity('id', 'session_id', 'profile_revision_id', 'input_event_sequence', 'created_at');
 create trigger run_step_identity before update on run_step for each row
-    execute function protect_agent_identity('id', 'run_id', 'ordinal', 'attempt', 'kind', 'created_at');
+    execute function protect_agent_identity('id', 'run_id', 'ordinal', 'attempt', 'kind', 'input_manifest', 'created_at');
 create trigger outbox_identity before update on outbox for each row
     execute function protect_agent_identity('id', 'session_id', 'run_id', 'event_sequence', 'event_type', 'payload', 'created_at');
 

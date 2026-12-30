@@ -11,5 +11,6 @@ public interface Models {
     void importProfiles();
     ModelProfile resolve(UUID id);
     Completion complete(UUID id, Request request);
+    Completion completePinned(UUID id, String fingerprint, Request request);
     QualificationReport qualify(UUID id);
 }

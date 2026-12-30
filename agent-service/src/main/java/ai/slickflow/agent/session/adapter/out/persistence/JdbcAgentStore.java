@@ -139,6 +139,17 @@ public final class JdbcAgentStore implements AgentStore {
         var current = one(jdbc.query("select * from agent_run where session_id=? and id=? for update",
                 this::runRow, command.sessionId(), command.runId()));
         if (current.version() != command.expectedVersion() || current.status().terminal()) throw new Conflict();
+        if (Boolean.TRUE.equals(jdbc.queryForObject("""
+                select exists(select 1 from dispatch_admission where run_id = ?)
+                """, Boolean.class, current.id()))) throw new Conflict();
+        return writeCheckpoint(session, command);
+    }
+
+    Run lockRun(UUID id) {
+        return one(jdbc.query("select * from agent_run where id=? for update", this::runRow, id));
+    }
+
+    Run writeCheckpoint(Session session, Checkpoint command) {
         long sequence = allocate(session);
         event(command.sessionId(), command.runId(), sequence, command.eventType(), command.payload());
         jdbc.update("""
@@ -147,7 +158,7 @@ public final class JdbcAgentStore implements AgentStore {
                 """, sequence, command.status().name(), command.nextAction(), command.sessionId(), command.runId());
         return run(command.sessionId(), command.runId());
     }
-    private Session lockSession(UUID id) {
+    Session lockSession(UUID id) {
         return one(jdbc.query("select * from agent_session where id=? for update", this::sessionRow, id));
     }
     private Optional<Submission> replayLocked(StartRun command) {
@@ -198,26 +209,26 @@ public final class JdbcAgentStore implements AgentStore {
                 rs.getString("owner_issuer"), rs.getString("owner_subject"), rs.getString("title"),
                 rs.getString("status"), rs.getLong("version"), rs.getLong("next_event_sequence"));
     }
-    private Run runRow(ResultSet rs, int row) throws SQLException {
+    Run runRow(ResultSet rs, int row) throws SQLException {
         return new Run(rs.getObject("id", UUID.class), rs.getObject("session_id", UUID.class),
                 rs.getObject("profile_revision_id", UUID.class), rs.getLong("input_event_sequence"),
                 rs.getLong("checkpoint_sequence"), RunStatus.valueOf(rs.getString("status")),
                 rs.getString("next_action"), rs.getLong("version"));
     }
-    private String encode(Map<String, String> value) {
+    String encode(Object value) {
         try { return json.writeValueAsString(value); }
         catch (RuntimeException failure) { throw new Unavailable(); }
     }
-    private Map<String, String> decode(String value) {
+    Map<String, String> decode(String value) {
         try { return json.readValue(value, BODY_TYPE); }
         catch (RuntimeException failure) { throw new Unavailable(); }
     }
-    private static <T> T one(List<T> rows) { if (rows.size() != 1) throw new Conflict(); return rows.getFirst(); }
-    private static <T> Optional<T> optional(List<T> rows) {
+    static <T> T one(List<T> rows) { if (rows.size() != 1) throw new Conflict(); return rows.getFirst(); }
+    static <T> Optional<T> optional(List<T> rows) {
         if (rows.size() > 1) throw new Unavailable();
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.getFirst());
     }
-    private static void transaction() {
+    static void transaction() {
         if (!TransactionSynchronizationManager.isActualTransactionActive())
             throw new IllegalStateException("Agent store requires an imperative transaction");
     }
