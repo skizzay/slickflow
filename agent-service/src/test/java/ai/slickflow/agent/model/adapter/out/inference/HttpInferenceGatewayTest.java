@@ -446,6 +446,62 @@ class HttpInferenceGatewayTest {
         assertCode(failure, Code.MALFORMED_OUTPUT);
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void qualificationRejectsAValidlyFormattedButWrongCapabilityResponse(boolean wrongToolValue) {
+        // Arrange
+        var profile = profile(wrongToolValue, !wrongToolValue, limits(8192, 8192, 1, 5000), "");
+        approve(profile, false);
+        responder.set(exchange -> {
+            var body = bodies.getLast();
+            var response = body.has("tools") ? toolResponse("qualification_echo", "{\"value\":\"wrong\"}")
+                    : completion(body.has("response_format") ? "{\"qualified\":false}" : "QUALIFIED");
+            respond(exchange, 200, response);
+        });
+
+        // Act
+        var failure = catchThrowable(() -> gateway().qualify(profile));
+
+        // Assert
+        assertCode(failure, Code.INCOMPATIBLE);
+        assertThat(requests.get()).isEqualTo(2);
+    }
+
+    @Test
+    void profilesWithConflictingCapacityCannotShareTheSameOrigin() {
+        // Arrange
+        var first = profile(false, false, limits(8192, 8192, 1, 5000), "");
+        var incompatible = profile(false, false, limits(8192, 8192, 2, 5000), "");
+        approve(first, true);
+        approve(incompatible, true);
+        responder.set(exchange -> respond(exchange, 200, completion("ready")));
+        var gateway = gateway();
+
+        // Act
+        var initial = gateway.complete(first, request(false));
+        var failure = catchThrowable(() -> gateway.complete(incompatible, request(false)));
+
+        // Assert
+        assertThat(initial.content()).isEqualTo("ready");
+        assertCode(failure, Code.INCOMPATIBLE);
+        assertThat(requests.get()).isEqualTo(1);
+    }
+
+    @Test
+    void nonJsonProviderBodyIsRejectedEvenWithSuccessfulStatus() {
+        // Arrange
+        var profile = profile(false, false, limits(8192, 8192, 1, 5000), "");
+        approve(profile, true);
+        responder.set(exchange -> exchange.sendResponseHeaders(200, -1));
+
+        // Act
+        var failure = catchThrowable(() -> gateway().complete(profile, request(false)));
+
+        // Assert
+        assertCode(failure, Code.MALFORMED_OUTPUT);
+        assertThat(requests.get()).isEqualTo(1);
+    }
+
     @Test
     void qualificationChecksEveryDeclaredCapabilityButCannotApproveTheDeployment() {
         // Arrange
@@ -506,6 +562,37 @@ class HttpInferenceGatewayTest {
                 .isInstanceOf(ModelFailure.class).hasMessage("Model operation failed: PREFLIGHT_UNAVAILABLE")
                 .hasNoCause();
         assertThat(requests.get()).isZero();
+    }
+
+    @Test
+    void invalidCredentialIsRejectedBeforeTheProviderReceivesARequest() {
+        // Arrange
+        var profile = profile(false, false, limits(8192, 8192, 1, 5000), SECRET_REFERENCE);
+        approve(profile, true);
+        when(secrets.resolve(SECRET_REFERENCE)).thenReturn("invalid credential with spaces");
+
+        // Act
+        var failure = catchThrowable(() -> gateway().complete(profile, request(false)));
+
+        // Assert
+        assertCode(failure, Code.PREFLIGHT_UNAVAILABLE);
+        assertThat(requests.get()).isZero();
+    }
+
+    @Test
+    void manifestLookupFailureIsSanitizedAndCannotReachTheProvider() {
+        // Arrange
+        var profile = profile(false, false, limits(8192, 8192, 1, 5000), "");
+        when(manifests.find(profile.id())).thenThrow(new IllegalStateException("private fixture detail"));
+
+        // Act
+        var failure = catchThrowable(() -> gateway().complete(profile, request(false)));
+
+        // Assert
+        assertCode(failure, Code.PREFLIGHT_UNAVAILABLE);
+        assertThat(failure).hasNoCause().hasMessage("Model operation failed: PREFLIGHT_UNAVAILABLE");
+        assertThat(requests.get()).isZero();
+        verifyNoInteractions(secrets);
     }
 
     @Test

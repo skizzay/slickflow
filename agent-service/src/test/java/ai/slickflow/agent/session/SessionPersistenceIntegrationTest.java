@@ -256,6 +256,40 @@ class SessionPersistenceIntegrationTest {
         assertThat(count("outbox")).isEqualTo(1);
     }
 
+    @Test
+    void resultWithoutItsPreparedStepRollsBackCheckpointAndRetainsAdmission() {
+        // Arrange
+        var submitted = sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
+        var claim = transactions.execute(status -> turns.claim(UUID.randomUUID())).orElseThrow();
+        var unprepared = intent(claim);
+
+        // Act
+        var failure = catchThrowable(() -> finish(claim, unprepared));
+
+        // Assert
+        assertThat(failure).isInstanceOf(Conflict.class);
+        assertThat(sessions.run(session.id(), submitted.runId()).status()).isEqualTo(RunStatus.RUNNING);
+        assertThat(jdbc.queryForObject("select run_id from dispatch_admission", UUID.class)).isEqualTo(submitted.runId());
+        assertThat(count("session_event")).isEqualTo(1);
+        assertThat(count("outbox")).isEqualTo(1);
+    }
+
+    @Test
+    void structuredInputPreservesFieldsInDeterministicOrder() {
+        // Arrange
+        var runId = UUID.randomUUID();
+        sessions.submit(new StartRun(session.id(), runId, profile.id(), session.projectId(), session.ownerIssuer(),
+                session.ownerSubject(), UUID.randomUUID(), "b".repeat(64), Map.of("message", "prompt", "context", "details")));
+        var claim = transactions.execute(status -> turns.claim(UUID.randomUUID())).orElseThrow();
+
+        // Act
+        var context = transactions.execute(status -> turns.context(claim));
+
+        // Assert
+        assertThat(context.input()).isEqualTo("{\"context\":\"details\",\"message\":\"prompt\"}");
+        assertThat(context.recentNewestFirst()).isEmpty();
+    }
+
     private Intent intent(Claim claim) {
         return new Intent(UUID.randomUUID(), new TurnExecution.Profile(profile.id(), profile.digest(), 4096, 64, 500),
                 List.of(new Message(Role.USER, "fixture input")), claim.deadline());

@@ -79,5 +79,10 @@ bounded request and checks the result and outbox. Persistence tests cover races
 between sessions and instances, fencing, expiry and rollback. These fixtures
 exercise the dispatch contract without qualifying a live model.
 
+The Maven profile `agent-coverage` adds a JaCoCo report during verification and
+requires at least 95% line coverage across the agent module. Use the same
+disposable PostgreSQL test environment for coverage runs. The report separates
+line and branch coverage.
+
 The poller uses a Lombok-generated constructor and instance logger. Maven runs
 Lombok during compilation and excludes it from the packaged agent artifacts.
