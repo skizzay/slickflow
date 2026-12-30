@@ -127,14 +127,13 @@ public final class JdbcTurnStore implements TurnStore {
     @Override public void fail(Claim claim, Failure reason) {
         transaction();
         var locked = lockClaim(claim);
-        boolean uncertain = reason == Failure.INFERENCE_UNCERTAIN;
-        recordFailure(locked.session(), claim.run(), reason.name(), uncertain);
-        if (uncertain) requireLive(locked.admission());
+        recordFailure(locked.session(), claim.run(), reason);
+        if (reason.requiresReconciliation()) requireLive(locked.admission());
         else release(locked.admission());
     }
 
     private void markExpired(UUID runId) {
-        var run = one(jdbc.query("select * from agent_run where id=?", sessions::runRow, runId));
+        var run = sessions.findRun(runId).orElseThrow(Conflict::new);
         var session = sessions.lockSession(run.sessionId());
         var current = sessions.lockRun(runId);
         if (current.status() != RunStatus.RUNNING) return;
@@ -142,13 +141,14 @@ public final class JdbcTurnStore implements TurnStore {
         boolean prepared = Boolean.TRUE.equals(jdbc.queryForObject("""
                 select exists(select 1 from run_step where run_id=? and kind='INFERENCE')
                 """, Boolean.class, runId));
-        recordFailure(session, current, prepared ? "LEASE_EXPIRED" : "LEASE_EXPIRED_BEFORE_INFERENCE", true);
+        recordFailure(session, current, prepared ? Failure.LEASE_EXPIRED : Failure.LEASE_EXPIRED_BEFORE_INFERENCE);
     }
 
-    private void recordFailure(Session session, Run run, String reason, boolean uncertain) {
+    private void recordFailure(Session session, Run run, Failure reason) {
+        boolean uncertain = reason.requiresReconciliation();
         sessions.writeCheckpoint(session, new Checkpoint(session.id(), run.id(), run.version(),
                 uncertain ? RunStatus.RECONCILING : RunStatus.FAILED, uncertain ? "RECONCILE" : "NONE",
-                uncertain ? "RUN_RECONCILING" : "RUN_FAILED", Map.of("reason", reason)));
+                uncertain ? "RUN_RECONCILING" : "RUN_FAILED", Map.of("reason", reason.name())));
         jdbc.update("""
                 update run_step set status=?,updated_at=clock_timestamp() where run_id=? and status='RUNNING'
                 """, uncertain ? "RECONCILING" : "FAILED", run.id());

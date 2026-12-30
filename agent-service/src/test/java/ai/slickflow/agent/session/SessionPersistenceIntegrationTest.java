@@ -211,21 +211,25 @@ class SessionPersistenceIntegrationTest {
     void expiryBeforeInferenceRecordsTheRecoveryEvidenceExactlyOnceAcrossInstances() {
         // Arrange
         var submitted = sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
-        transactions.execute(status -> turns.claim(UUID.randomUUID())).orElseThrow();
+        var original = transactions.execute(status -> turns.claim(UUID.randomUUID())).orElseThrow();
+        var lateIntent = intent(original);
         jdbc.update("update dispatch_admission set lease_expires_at=clock_timestamp() - interval '1 second'");
         var restarted = new JdbcTurnStore(jdbc);
 
         // Act
         var firstPoll = transactions.execute(status -> restarted.claim(UUID.randomUUID()));
+        var latePreparation = catchThrowable(() -> transactions.execute(status -> turns.prepare(original, lateIntent)));
         var repeatedPoll = transactions.execute(status -> restarted.claim(UUID.randomUUID()));
         var reloaded = sessions.run(session.id(), submitted.runId());
         var checkpoints = sessions.events(session.id(), 1, 10);
 
         // Assert
         assertThat(firstPoll).isEmpty();
+        assertThat(latePreparation).isInstanceOf(Conflict.class);
         assertThat(repeatedPoll).isEmpty();
         assertThat(reloaded.status()).isEqualTo(RunStatus.RECONCILING);
         assertThat(count("run_step")).isZero();
+        assertThat(count("outbox")).isEqualTo(2);
         assertThat(jdbc.queryForObject("select run_id from dispatch_admission", UUID.class)).isEqualTo(submitted.runId());
         assertThat(checkpoints).singleElement().satisfies(event -> {
             assertThat(event.type()).isEqualTo("RUN_RECONCILING");

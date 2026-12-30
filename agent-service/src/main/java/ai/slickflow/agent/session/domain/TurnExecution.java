@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import lombok.experimental.Accessors;
 
 public final class TurnExecution {
@@ -40,8 +41,21 @@ public final class TurnExecution {
     public record Output(String content, long promptTokens, long completionTokens, boolean hasToolCalls) {
         @Override public String toString() { return "Output[redacted]"; }
     }
+    @Getter
+    @Accessors(fluent = true)
+    @RequiredArgsConstructor
     public enum Failure {
-        MODEL_UNAVAILABLE, EMPTY_INPUT, INPUT_BUDGET, WALL_TIME_BUDGET, TOKEN_BUDGET, INVALID_OUTPUT, INFERENCE_UNCERTAIN
+        MODEL_UNAVAILABLE(false),
+        EMPTY_INPUT(false),
+        INPUT_BUDGET(false),
+        WALL_TIME_BUDGET(false),
+        TOKEN_BUDGET(false),
+        INVALID_OUTPUT(false),
+        INFERENCE_UNCERTAIN(true),
+        LEASE_EXPIRED(true),
+        LEASE_EXPIRED_BEFORE_INFERENCE(true);
+
+        private final boolean requiresReconciliation;
     }
     public static final class Rejected extends RuntimeException {
         @Getter @Accessors(fluent = true)
