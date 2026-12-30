@@ -173,7 +173,8 @@ public final class JdbcAgentStore implements AgentStore {
                 originalReceipt.sessionId(), originalReceipt.runId());
         if (originals.size() != 1) throw new Unavailable();
         var original = originals.getFirst();
-        if (!original.profileRevisionId().equals(command.profileRevisionId())
+        if (!command.profileRevisionId().equals(jdbc.queryForObject(
+                "select profile_revision_id from agent_run where id=?", UUID.class, original.id()))
                 || jdbc.queryForObject("""
                     select count(*) from session_event where session_id=? and sequence=? and run_id=? and type='USER_INPUT'
                     """, Integer.class, original.sessionId(), original.inputEventSequence(), original.id()) != 1)
@@ -210,8 +211,10 @@ public final class JdbcAgentStore implements AgentStore {
                 rs.getString("status"), rs.getLong("version"), rs.getLong("next_event_sequence"));
     }
     Run runRow(ResultSet rs, int row) throws SQLException {
+        var activeProfile = rs.getObject("active_profile_revision_id", UUID.class);
         return new Run(rs.getObject("id", UUID.class), rs.getObject("session_id", UUID.class),
-                rs.getObject("profile_revision_id", UUID.class), rs.getLong("input_event_sequence"),
+                activeProfile == null ? rs.getObject("profile_revision_id", UUID.class) : activeProfile,
+                rs.getLong("input_event_sequence"),
                 rs.getLong("checkpoint_sequence"), RunStatus.valueOf(rs.getString("status")),
                 rs.getString("next_action"), rs.getLong("version"));
     }

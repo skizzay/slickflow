@@ -2,9 +2,15 @@ package ai.slickflow.agent.session.application;
 
 import ai.slickflow.agent.session.application.port.out.AgentStore;
 import ai.slickflow.agent.session.application.port.out.ModelPins;
+import ai.slickflow.agent.session.application.port.out.RunCommands;
 import ai.slickflow.agent.session.application.port.out.TransactionBoundary;
 import ai.slickflow.agent.session.domain.AccessPolicy;
 import ai.slickflow.agent.session.domain.AgentState.Conflict;
+import ai.slickflow.agent.session.domain.AgentState.Run;
+import ai.slickflow.agent.session.domain.AgentState.RunStatus;
+import ai.slickflow.agent.session.domain.RunControl.Accepted;
+import ai.slickflow.agent.session.domain.RunControl.Action;
+import ai.slickflow.agent.session.domain.RunControl.Request;
 import ai.slickflow.agent.session.domain.AgentState.Session;
 import ai.slickflow.agent.session.domain.AgentState.StartRun;
 import ai.slickflow.agent.session.domain.AgentState.Submission;
@@ -28,6 +34,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.InjectMocks;
@@ -54,6 +62,7 @@ class SessionManagementServiceTest {
     private static final Caller CALLER = new Caller(ISSUER, "human", Set.of("agent.sessions.read", "agent.sessions.write", "agent.models.read"));
     @Mock AgentStore store;
     @Mock ModelPins models;
+    @Mock RunCommands commands;
     @Mock Supplier<UUID> ids;
     @Spy InlineTransactions transactions = new InlineTransactions();
     @Spy AccessPolicy policy = new AccessPolicy(ISSUER, List.of(new Grant("human", Kind.USER,
@@ -212,6 +221,42 @@ class SessionManagementServiceTest {
         assertThat(((ApiFailure) missing).code()).isEqualTo(Code.NOT_FOUND);
         assertThat(storage).hasNoCause();
         verifyNoInteractions(models, ids);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void resumeVerifiesTheReplacementPinOutsideTransactionsBeforeWriting(boolean matching) {
+        // Arrange
+        var runId = UUID.randomUUID();
+        var request = new Request(runId, Action.RESUME, OTHER_PROFILE, UUID.randomUUID(), 3);
+        var resolvedInsideTransaction = new AtomicBoolean(true);
+        when(store.findRun(runId)).thenReturn(Optional.of(new Run(runId, SESSION, PROFILE, 1, 2,
+                RunStatus.PAUSED, "AWAIT_RESUME", 3)));
+        when(store.session(SESSION)).thenReturn(session(4, "human"));
+        when(commands.replayControl(any())).thenReturn(Optional.empty());
+        when(models.resolve(OTHER_PROFILE)).thenAnswer(invocation -> {
+            resolvedInsideTransaction.set(transactions.active);
+            return new PublicProfile(matching ? OTHER_PROFILE : PROFILE, "fixture", 1, false, true);
+        });
+        if (matching) when(commands.control(any())).thenReturn(new Accepted(runId, RunStatus.QUEUED, 4));
+
+        // Act
+        var result = matching ? service.control(CALLER, request) : null;
+        var failure = matching ? null : catchThrowable(() -> service.control(CALLER, request));
+
+        // Assert
+        assertThat(resolvedInsideTransaction).isFalse();
+        if (matching) {
+            assertThat(result).isEqualTo(new Accepted(runId, RunStatus.QUEUED, 4));
+            var ordered = inOrder(commands, models);
+            ordered.verify(commands).replayControl(any());
+            ordered.verify(models).resolve(OTHER_PROFILE);
+            ordered.verify(commands).control(any());
+        } else {
+            assertThat(failure).isInstanceOfSatisfying(ApiFailure.class,
+                    rejected -> assertThat(rejected.code()).isEqualTo(Code.MODEL_UNAVAILABLE));
+            verify(commands, never()).control(any());
+        }
     }
 
     static class InlineTransactions implements TransactionBoundary {

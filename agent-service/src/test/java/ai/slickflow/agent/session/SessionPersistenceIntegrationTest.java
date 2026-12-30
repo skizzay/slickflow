@@ -16,6 +16,11 @@ import ai.slickflow.agent.session.domain.AgentState.Session;
 import ai.slickflow.agent.session.domain.AgentState.StartRun;
 import ai.slickflow.agent.session.domain.AgentState.Unavailable;
 import ai.slickflow.agent.session.domain.ApiState.Created;
+import ai.slickflow.agent.session.domain.ApiDigests;
+import ai.slickflow.agent.session.domain.RunControl.Accepted;
+import ai.slickflow.agent.session.domain.RunControl.Action;
+import ai.slickflow.agent.session.domain.RunControl.Command;
+import ai.slickflow.agent.session.domain.RunControl.Request;
 import ai.slickflow.agent.session.domain.TurnExecution;
 import ai.slickflow.agent.session.domain.TurnExecution.Claim;
 import ai.slickflow.agent.session.domain.TurnExecution.Failure;
@@ -36,6 +41,8 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -227,12 +234,12 @@ class SessionPersistenceIntegrationTest {
         assertThat(firstPoll).isEmpty();
         assertThat(latePreparation).isInstanceOf(Conflict.class);
         assertThat(repeatedPoll).isEmpty();
-        assertThat(reloaded.status()).isEqualTo(RunStatus.RECONCILING);
+        assertThat(reloaded.status()).isEqualTo(RunStatus.PAUSED);
         assertThat(count("run_step")).isZero();
         assertThat(count("outbox")).isEqualTo(2);
-        assertThat(jdbc.queryForObject("select run_id from dispatch_admission", UUID.class)).isEqualTo(submitted.runId());
+        assertThat(jdbc.queryForObject("select run_id from dispatch_admission", UUID.class)).isNull();
         assertThat(checkpoints).singleElement().satisfies(event -> {
-            assertThat(event.type()).isEqualTo("RUN_RECONCILING");
+            assertThat(event.type()).isEqualTo("RUN_PAUSED");
             assertThat(event.payload()).containsEntry("reason", "LEASE_EXPIRED_BEFORE_INFERENCE");
         });
     }
@@ -280,12 +287,24 @@ class SessionPersistenceIntegrationTest {
             status.setRollbackOnly();
         });
 
+        var statusAfterRollback = sessions.run(session.id(), run.runId()).status();
+        var eventCount = count("session_event");
+        var outboxCount = count("outbox");
+        expireLease();
+        var restarted = new JdbcTurnStore(jdbc);
+        var replacement = transactions.execute(status -> restarted.claim(UUID.randomUUID()));
+
         // Assert
-        assertThat(sessions.run(session.id(), run.runId()).status()).isEqualTo(RunStatus.RUNNING);
+        assertThat(statusAfterRollback).isEqualTo(RunStatus.RUNNING);
+        assertThat(eventCount).isEqualTo(1);
+        assertThat(outboxCount).isEqualTo(1);
+        assertThat(replacement).isEmpty();
+        assertThat(sessions.run(session.id(), run.runId()).status()).isEqualTo(RunStatus.RECONCILING);
         assertThat(jdbc.queryForObject("select run_id from dispatch_admission", UUID.class)).isEqualTo(run.runId());
-        assertThat(jdbc.queryForObject("select status from run_step", String.class)).isEqualTo("RUNNING");
-        assertThat(count("session_event")).isEqualTo(1);
-        assertThat(count("outbox")).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select status from run_step", String.class)).isEqualTo("RECONCILING");
+        assertThat(sessions.events(session.id(), 0, 10)).extracting(Event::type)
+                .containsExactly("USER_INPUT", "RUN_RECONCILING");
+        assertThat(count("outbox")).isEqualTo(2);
     }
 
     @Test
@@ -320,6 +339,243 @@ class SessionPersistenceIntegrationTest {
         // Assert
         assertThat(context.input()).isEqualTo("{\"context\":\"details\",\"message\":\"prompt\"}");
         assertThat(context.recentNewestFirst()).isEmpty();
+    }
+
+    @Test
+    void recoveredTurnResumesWithItsCommittedInputFreshFenceAndOriginalBudget() {
+        // Arrange
+        var submitted = sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
+        var first = transactions.execute(status -> turns.claim(UUID.randomUUID())).orElseThrow();
+        var deadline = jdbc.queryForObject("select execution_deadline from agent_run", OffsetDateTime.class);
+        expireLease();
+        transactions.execute(status -> new JdbcTurnStore(jdbc).claim(UUID.randomUUID()));
+
+        // Act
+        var paused = sessions.run(session.id(), submitted.runId());
+        var resumed = control(submitted.runId(), paused.version(), Action.RESUME, null);
+        var second = transactions.execute(status -> turns.claim(UUID.randomUUID())).orElseThrow();
+        var rebuilt = transactions.execute(status -> turns.context(second));
+        var intent = intent(second);
+        transactions.execute(status -> turns.prepare(second, intent));
+        finish(second, intent);
+        var afterCommit = transactions.execute(status -> new JdbcTurnStore(jdbc).claim(UUID.randomUUID()));
+        var lateCancel = catchThrowable(() -> control(submitted.runId(),
+                sessions.run(session.id(), submitted.runId()).version(), Action.CANCEL, null));
+
+        // Assert
+        assertThat(resumed.status()).isEqualTo(RunStatus.QUEUED);
+        assertThat(second.run().id()).isEqualTo(first.run().id());
+        assertThat(second.fence()).isGreaterThan(first.fence());
+        assertThat(rebuilt.input()).isEqualTo("fixture input");
+        assertThat(jdbc.queryForObject("select execution_deadline from agent_run", OffsetDateTime.class)).isEqualTo(deadline);
+        assertThat(jdbc.queryForObject("select dispatch_attempts from agent_run", Integer.class)).isEqualTo(2);
+        assertThat(afterCommit).isEmpty();
+        assertThat(lateCancel).isInstanceOf(Conflict.class);
+        assertThat(sessions.events(session.id(), 0, 10)).extracting(Event::type)
+                .containsExactly("USER_INPUT", "RUN_PAUSED", "RUN_RESUMED", "ASSISTANT_OUTPUT");
+    }
+
+    @Test
+    void repeatedPreInferenceCrashesDoNotResetTheClaimBudget() {
+        // Arrange
+        var submitted = sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
+        for (int attempt = 0; attempt < 2; attempt++) {
+            var restarted = new JdbcTurnStore(jdbc);
+            transactions.execute(status -> restarted.claim(UUID.randomUUID())).orElseThrow();
+            expireLease();
+            transactions.execute(status -> restarted.claim(UUID.randomUUID()));
+            control(submitted.runId(), sessions.run(session.id(), submitted.runId()).version(), Action.RESUME, null);
+        }
+
+        // Act
+        var rejected = transactions.execute(status -> new JdbcTurnStore(jdbc).claim(UUID.randomUUID()));
+        var run = sessions.run(session.id(), submitted.runId());
+
+        // Assert
+        assertThat(rejected).isEmpty();
+        assertThat(run.status()).isEqualTo(RunStatus.FAILED);
+        assertThat(sessions.events(session.id(), run.checkpointSequence() - 1, 1).getFirst().payload())
+                .containsEntry("reason", "CLAIM_BUDGET");
+        assertThat(count("run_step")).isZero();
+    }
+
+    @Test
+    void pauseThenCancelWinsBeforeProviderCompletion() {
+        // Arrange
+        var submitted = sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
+        var claim = transactions.execute(status -> turns.claim(UUID.randomUUID())).orElseThrow();
+        var intent = intent(claim);
+        transactions.execute(status -> turns.prepare(claim, intent));
+
+        // Act
+        var paused = control(submitted.runId(), claim.run().version(), Action.PAUSE, null);
+        var cancelled = control(submitted.runId(), paused.version(), Action.CANCEL, null);
+        finish(claim, intent);
+
+        // Assert
+        assertThat(paused.status()).isEqualTo(RunStatus.PAUSING);
+        assertThat(cancelled.status()).isEqualTo(RunStatus.CANCELLING);
+        assertThat(sessions.run(session.id(), submitted.runId()).status()).isEqualTo(RunStatus.CANCELLED);
+        assertThat(sessions.events(session.id(), 0, 10)).extracting(Event::type)
+                .containsExactly("USER_INPUT", "RUN_PAUSE_REQUESTED", "RUN_CANCEL_REQUESTED", "RUN_CANCELLED");
+        assertThat(jdbc.queryForObject("select run_id from dispatch_admission", UUID.class)).isNull();
+    }
+
+    @Test
+    void pauseBeforePreparationSettlesWithoutConsumingAnInferenceStep() {
+        // Arrange
+        var submitted = sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
+        var claim = transactions.execute(status -> turns.claim(UUID.randomUUID())).orElseThrow();
+        var intent = intent(claim);
+
+        // Act
+        control(submitted.runId(), claim.run().version(), Action.PAUSE, null);
+        var prepared = transactions.execute(status -> turns.prepare(claim, intent));
+        transactions.executeWithoutResult(status -> turns.fail(claim, Failure.WALL_TIME_BUDGET));
+
+        // Assert
+        assertThat(prepared).isFalse();
+        assertThat(sessions.run(session.id(), submitted.runId()).status()).isEqualTo(RunStatus.PAUSED);
+        assertThat(count("run_step")).isZero();
+        assertThat(jdbc.queryForObject("select run_id from dispatch_admission", UUID.class)).isNull();
+    }
+
+    @Test
+    void cancelAfterUncertainInferenceRecordsIntentWithoutReleasingAdmission() {
+        // Arrange
+        var submitted = sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
+        var claim = transactions.execute(status -> turns.claim(UUID.randomUUID())).orElseThrow();
+        transactions.execute(status -> turns.prepare(claim, intent(claim)));
+        transactions.executeWithoutResult(status -> turns.fail(claim, Failure.INFERENCE_UNCERTAIN));
+
+        // Act
+        var current = sessions.run(session.id(), submitted.runId());
+        var accepted = control(submitted.runId(), current.version(), Action.CANCEL, null);
+        var invalidResume = catchThrowable(() -> control(submitted.runId(), accepted.version(), Action.RESUME, null));
+        var extraCancel = catchThrowable(() -> control(submitted.runId(), accepted.version(), Action.CANCEL, null));
+
+        // Assert
+        assertThat(accepted.status()).isEqualTo(RunStatus.RECONCILING);
+        assertThat(invalidResume).isInstanceOf(Conflict.class);
+        assertThat(extraCancel).isInstanceOf(Conflict.class);
+        assertThat(sessions.run(session.id(), submitted.runId()).nextAction()).isEqualTo("RECONCILE_CANCEL");
+        assertThat(jdbc.queryForObject("select run_id from dispatch_admission", UUID.class)).isEqualTo(submitted.runId());
+    }
+
+    @Test
+    void modelChangeIsAuditedAndOriginalSubmissionStillReplays() {
+        // Arrange
+        var original = command(session, UUID.randomUUID(), "a".repeat(64));
+        var submitted = sessions.submit(original);
+        var alternative = new Profile(UUID.randomUUID(), "alternative", 1, Map.of("endpoint", "fixture"), "b".repeat(64));
+        sessions.install(alternative);
+        var paused = control(submitted.runId(), 0, Action.PAUSE, null);
+
+        // Act
+        var resumed = control(submitted.runId(), paused.version(), Action.RESUME, alternative.id());
+        var replay = sessions.submit(original);
+        var run = sessions.run(session.id(), submitted.runId());
+
+        // Assert
+        assertThat(resumed.status()).isEqualTo(RunStatus.QUEUED);
+        assertThat(replay.replayed()).isTrue();
+        assertThat(replay.runId()).isEqualTo(run.id());
+        assertThat(run.profileRevisionId()).isEqualTo(alternative.id());
+        assertThat(sessions.events(session.id(), run.checkpointSequence() - 1, 1).getFirst().payload())
+                .containsEntry("previousProfileId", profile.id().toString()).containsEntry("profileId", alternative.id().toString());
+    }
+
+    @Test
+    void expiredWallBudgetCannotBeReplenishedByPauseAndResume() {
+        // Arrange
+        var submitted = sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
+        transactions.execute(status -> turns.claim(UUID.randomUUID())).orElseThrow();
+        expireLease();
+        transactions.execute(status -> turns.claim(UUID.randomUUID()));
+        var paused = sessions.run(session.id(), submitted.runId());
+        jdbc.update("update agent_run set execution_deadline=clock_timestamp() - interval '1 second'");
+        control(submitted.runId(), paused.version(), Action.RESUME, null);
+
+        // Act
+        var retried = transactions.execute(status -> new JdbcTurnStore(jdbc).claim(UUID.randomUUID()));
+        var failed = sessions.run(session.id(), submitted.runId());
+
+        // Assert
+        assertThat(retried).isEmpty();
+        assertThat(failed.status()).isEqualTo(RunStatus.FAILED);
+        assertThat(sessions.events(session.id(), failed.checkpointSequence() - 1, 1).getFirst().payload())
+                .containsEntry("reason", "WALL_TIME_BUDGET");
+    }
+
+    @Test
+    void expiredCancellationWithoutAnIntentSettlesAndFreesCapacity() {
+        // Arrange
+        var submitted = sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
+        var claim = transactions.execute(status -> turns.claim(UUID.randomUUID())).orElseThrow();
+        var accepted = control(submitted.runId(), claim.run().version(), Action.CANCEL, null);
+        expireLease();
+
+        // Act
+        var dispatch = transactions.execute(status -> new JdbcTurnStore(jdbc).claim(UUID.randomUUID()));
+        var cancelled = sessions.run(session.id(), submitted.runId());
+
+        // Assert
+        assertThat(accepted.status()).isEqualTo(RunStatus.CANCELLING);
+        assertThat(dispatch).isEmpty();
+        assertThat(cancelled.status()).isEqualTo(RunStatus.CANCELLED);
+        assertThat(jdbc.queryForObject("select run_id from dispatch_admission", UUID.class)).isNull();
+        assertThat(sessions.events(session.id(), cancelled.checkpointSequence() - 1, 1).getFirst().payload())
+                .containsEntry("reason", "LEASE_EXPIRED_BEFORE_INFERENCE");
+    }
+
+    @Test
+    void knownFailureAfterCancellationSettlesWithoutCommittingOutput() {
+        // Arrange
+        var submitted = sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
+        var claim = transactions.execute(status -> turns.claim(UUID.randomUUID())).orElseThrow();
+        transactions.execute(status -> turns.prepare(claim, intent(claim)));
+        control(submitted.runId(), claim.run().version(), Action.CANCEL, null);
+
+        // Act
+        transactions.executeWithoutResult(status -> turns.fail(claim, Failure.INVALID_OUTPUT));
+        var run = sessions.run(session.id(), submitted.runId());
+
+        // Assert
+        assertThat(run.status()).isEqualTo(RunStatus.CANCELLED);
+        assertThat(jdbc.queryForObject("select status from run_step", String.class)).isEqualTo("CANCELLED");
+        assertThat(sessions.events(session.id(), 0, 10)).extracting(Event::type)
+                .containsExactly("USER_INPUT", "RUN_CANCEL_REQUESTED", "RUN_CANCELLED");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Action.class, names = {"PAUSE", "CANCEL"})
+    void expiryAfterIntentRetainsPendingControlAndRejectsReplacement(Action action) {
+        // Arrange
+        var submitted = sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
+        var claim = transactions.execute(status -> turns.claim(UUID.randomUUID())).orElseThrow();
+        transactions.execute(status -> turns.prepare(claim, intent(claim)));
+        control(submitted.runId(), claim.run().version(), action, null);
+        expireLease();
+
+        // Act
+        var replacement = transactions.execute(status -> new JdbcTurnStore(jdbc).claim(UUID.randomUUID()));
+        var run = sessions.run(session.id(), submitted.runId());
+
+        // Assert
+        assertThat(replacement).isEmpty();
+        assertThat(run.status()).isEqualTo(RunStatus.RECONCILING);
+        assertThat(run.nextAction()).isEqualTo("RECONCILE_" + action.name());
+        assertThat(jdbc.queryForObject("select run_id from dispatch_admission", UUID.class)).isEqualTo(submitted.runId());
+    }
+
+    private void expireLease() {
+        jdbc.update("update dispatch_admission set lease_expires_at=clock_timestamp() - interval '1 second'");
+    }
+
+    private Accepted control(UUID runId, long version, Action action, UUID profileId) {
+        var request = new Request(runId, action, profileId, UUID.randomUUID(), version);
+        return transactions.execute(status -> turns.control(new Command(request, session.id(), session.projectId(),
+                session.ownerIssuer(), session.ownerSubject(), ApiDigests.control(request))));
     }
 
     private Intent intent(Claim claim) {

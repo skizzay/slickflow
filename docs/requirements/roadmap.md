@@ -20,7 +20,8 @@ has owner-authorized child stories #180–#194. The
 epic/story branch flow, native Development links and merge-driven closure policy.
 Its [architecture](../architecture/durable-agent.md) distinguishes the #182 storage
 foundation, #183 model profiles, #184 authenticated intake and #185 opt-in
-text turn dispatch from the proposed recovery and tool runtime. Live model
+text turn dispatch, plus #186 guarded run controls and pre-inference recovery.
+Ambiguous outcome recovery and tool execution remain proposed. Live model
 selection and qualification remain owner-gated.
 Operating decisions are tracked in #180's [operating contract](agent-operating-contract.md);
 development defaults are accepted, and no production operation or final merge

@@ -28,6 +28,6 @@ Planned topics: installation, connecting a repository, approving work, following
 
 - [Agent model profiles and inference](agent-model-profiles.md) — disabled-by-default registry, immutable deployment pins, scoped secret references, bounded HTTP and explicit qualification utility (#183).
 
-- [Authenticated agent API](agent-api.md) — disabled-by-default JWT session/create/read/queued-run routes, static project/profile grants, durable replay and resource versions (#184).
+- [Authenticated agent API](agent-api.md) — disabled-by-default JWT session/create/read/queued-run routes, static project/profile grants, durable replay and resource versions (#184), plus guarded pause, resume and cancel (#186).
 
 - [Bounded agent turn dispatch](agent-dispatch.md) — shared PostgreSQL admission, lease fencing, opt-in llama.cpp text turns and uncertain outcome behavior (#185).

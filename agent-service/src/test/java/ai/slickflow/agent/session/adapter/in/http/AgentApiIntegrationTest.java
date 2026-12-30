@@ -341,6 +341,77 @@ class AgentApiIntegrationTest extends AgentApiFixture {
     }
 
     @Test
+    void concurrentResumeRetriesReturnTheSameReceiptAndCancellationStaysTerminal() throws Exception {
+        // Arrange
+        var path = "/runs/" + queuedRun();
+        var pause = send("POST", path + "/pause", ownerToken, "{}", UUID.randomUUID(), "\"0\"");
+        var key = UUID.randomUUID();
+        var request = request("POST", path + "/resume", ownerToken, "{}", key, "\"1\"");
+
+        // Act
+        var first = http.sendAsync(request, HttpResponse.BodyHandlers.ofString());
+        var second = http.sendAsync(request, HttpResponse.BodyHandlers.ofString());
+        var resumed = first.get();
+        var replay = second.get();
+        var differentRequest = send("POST", path + "/resume", ownerToken,
+                "{\"profileId\":\"" + PROFILE.id() + "\"}", key, "\"1\"");
+        var cancelled = send("POST", path + "/cancel", ownerToken, "{}", UUID.randomUUID(), "\"2\"");
+        var refused = send("POST", path + "/resume", ownerToken, "{}", UUID.randomUUID(), "\"3\"");
+
+        // Assert
+        assertThat(pause.statusCode()).isEqualTo(202);
+        assertThat(tree(pause).path("status").stringValue()).isEqualTo("PAUSED");
+        assertThat(resumed.statusCode()).isEqualTo(202);
+        assertThat(resumed.headers().firstValue("ETag")).contains("\"2\"");
+        assertThat(tree(resumed).path("status").stringValue()).isEqualTo("QUEUED");
+        assertThat(replay.statusCode()).isEqualTo(202);
+        assertThat(tree(replay)).isEqualTo(tree(resumed));
+        assertThat(differentRequest.statusCode()).isEqualTo(409);
+        assertThat(cancelled.statusCode()).isEqualTo(202);
+        assertThat(tree(cancelled).path("status").stringValue()).isEqualTo("CANCELLED");
+        assertThat(refused.statusCode()).isEqualTo(409);
+        assertThat(count("session_event")).isEqualTo(4);
+        assertThat(count("command_receipt")).isEqualTo(5);
+    }
+
+    @Test
+    void controlRechecksCurrentOwnershipVersionAndProfileAvailability() throws Exception {
+        // Arrange
+        var path = "/runs/" + queuedRun();
+        var pause = send("POST", path + "/pause", ownerToken, "{}", UUID.randomUUID(), "\"0\"");
+        PROFILE_AVAILABLE.set(false);
+
+        // Act
+        var foreign = send("POST", path + "/cancel", foreignToken, "{}", UUID.randomUUID(), "\"1\"");
+        var missingVersion = send("POST", path + "/resume", ownerToken, "{}", UUID.randomUUID(), null);
+        var invalidBody = send("POST", path + "/resume", ownerToken, "{\"extra\":1}", UUID.randomUUID(), "\"1\"");
+        var pinnedOnCancel = send("POST", path + "/cancel", ownerToken,
+                "{\"profileId\":\"" + PROFILE.id() + "\"}", UUID.randomUUID(), "\"1\"");
+        var stale = send("POST", path + "/resume", ownerToken, "{}", UUID.randomUUID(), "\"0\"");
+        var ungranted = send("POST", path + "/resume", ownerToken,
+                "{\"profileId\":\"" + UUID.randomUUID() + "\"}", UUID.randomUUID(), "\"1\"");
+        var unavailable = send("POST", path + "/resume", ownerToken, "{}", UUID.randomUUID(), "\"1\"");
+
+        // Assert
+        assertThat(pause.statusCode()).isEqualTo(202);
+        assertThat(foreign.statusCode()).isEqualTo(404);
+        assertThat(missingVersion.statusCode()).isEqualTo(428);
+        assertThat(invalidBody.statusCode()).isEqualTo(400);
+        assertThat(pinnedOnCancel.statusCode()).isEqualTo(400);
+        assertThat(stale.statusCode()).isEqualTo(409);
+        assertThat(ungranted.statusCode()).isEqualTo(403);
+        assertThat(unavailable.statusCode()).isEqualTo(503);
+        assertThat(count("session_event")).isEqualTo(2);
+    }
+
+    private UUID queuedRun() throws Exception {
+        var sessionId = createdSession(ownerToken, project);
+        var submitted = send("POST", "/sessions/" + sessionId + "/runs", ownerToken,
+                runBody("recoverable fixture"), UUID.randomUUID(), "\"0\"");
+        return UUID.fromString(tree(submitted).path("runId").stringValue());
+    }
+
+    @Test
     void restartPreservesOwnedReadbackAndOriginalCreationAndSubmissionReceipts() throws Exception {
         // Arrange
         var creationKey = UUID.randomUUID();

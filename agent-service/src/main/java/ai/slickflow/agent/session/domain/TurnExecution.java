@@ -48,12 +48,13 @@ public final class TurnExecution {
         MODEL_UNAVAILABLE(false),
         EMPTY_INPUT(false),
         INPUT_BUDGET(false),
+        CLAIM_BUDGET(false),
         WALL_TIME_BUDGET(false),
         TOKEN_BUDGET(false),
         INVALID_OUTPUT(false),
         INFERENCE_UNCERTAIN(true),
         LEASE_EXPIRED(true),
-        LEASE_EXPIRED_BEFORE_INFERENCE(true);
+        LEASE_EXPIRED_BEFORE_INFERENCE(false);
 
         private final boolean requiresReconciliation;
     }

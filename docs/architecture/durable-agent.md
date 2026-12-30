@@ -1,12 +1,12 @@
 # Durable remote agent
 
 Tracks [Epic #178](https://github.com/skizzay/slickflow/issues/178).
-**Owner authorized story breakdown on 2026-12-27. #182 implements storage, #183 model-profile/inference foundations and #184 authenticated metadata/submission APIs and #185 opt-in single-turn execution.**
+**Owner authorized story breakdown on 2026-12-27. #182 implements storage, #183 model-profile/inference foundations, #184 authenticated metadata/submission APIs, #185 opt-in single-turn execution, and #186 guarded run controls and recovery.**
 See the [implementation order and dependencies](../requirements/agent-implementation-plan.md).
 The [operating contract](../requirements/agent-operating-contract.md) records
 confirmed requirements, accepted development defaults and unresolved owner inputs.
 The storage implementation described below exists in the `agent-service` module.
-Tool execution, control commands and recovery beyond fencing uncertain turns are proposed. The Epic owns acceptance and
+Tool execution and recovery of ambiguous provider outcomes remain proposed. The Epic owns acceptance and
 scope decisions. [Story delivery tooling](../user-guide/story-delivery.md)
 uses advisory CI and mandatory operator validation from frozen reviewed epic code
 to check native PR links and explicitly reconcile accepted merged child delivery;
@@ -271,9 +271,9 @@ endpoints private behind the service's trusted network/authentication boundary.
 | GET `/sessions/{id}` | Read metadata, current run and resource version | Implemented #184 |
 | POST `/sessions/{id}/runs` | Atomically append user input and enqueue a pinned run | Implemented #184 |
 | GET `/runs/{id}` | Read durable status/checkpoint and resource version | Implemented #184 |
-| POST `/runs/{id}/pause` | Request a safe pause | Proposed #186 |
-| POST `/runs/{id}/resume` | Resume eligible paused work under current authority | Proposed #186 |
-| POST `/runs/{id}/cancel` | Request cancellation and verified cleanup | Proposed #186 |
+| POST `/runs/{id}/pause` | Request a safe pause | Implemented #186 |
+| POST `/runs/{id}/resume` | Resume eligible paused work under current authority | Implemented #186 |
+| POST `/runs/{id}/cancel` | Request cancellation and verified cleanup | Implemented #186 |
 | GET `/sessions/{id}/events` | Paginated committed history or authenticated SSE | Proposed #187 |
 | GET `/model-profiles` | List caller-authorized profiles without secrets | Implemented #184 |
 
@@ -313,8 +313,9 @@ contract without a SlickFlow runtime dependency.
 These are non-executable architecture models. **#182 implements session storage/atomic checkpoints, and #184 exposes
 authenticated creation/read/queued-submission routes. #185 implements the
 lease-guarded claim, inference checkpoint, terminal failure and uncertain-result
-transitions.** Pause, cancellation, resuming a run, archiving and tool-related
-transitions remain proposed under the later stories.
+transitions. #186 implements pause, resume, cancellation and recovery when no
+inference intent was committed.** Archiving, verified recovery of ambiguous
+provider outcomes, and tool-related transitions remain proposed.
 
 Arrow labels name the triggering command or observed event and, after a slash,
 the committed outcome where useful. Labels are conceptual event descriptions,
@@ -412,10 +413,12 @@ stateDiagram-v2
     QUEUED --> CANCELLED: cancellation accepted / no execution or cleanup outstanding
     RUNNING --> CANCELLING: cancel accepted / cancellation intent committed
     PAUSING --> CANCELLING: cancel accepted / supersede pending pause
-    PAUSED --> CANCELLING: cancel accepted / verify required cleanup
+    PAUSED --> CANCELLED: cancel accepted / no inference or cleanup outstanding
     WAITING_APPROVAL --> CANCELLING: cancel accepted / verify required cleanup
     CANCELLING --> CANCELLED: stop and cleanup verified / cancellation committed
-    RUNNING --> RECONCILING: lease expired or inference outcome uncertain / RUN_RECONCILING
+    RUNNING --> PAUSED: lease expired before inference intent / RUN_PAUSED
+    CANCELLING --> CANCELLED: lease expired before inference intent / RUN_CANCELLED
+    RUNNING --> RECONCILING: lease expired after intent or inference uncertain / RUN_RECONCILING
     PAUSING --> RECONCILING: interrupted pause or uncertain in-flight outcome
     CANCELLING --> RECONCILING: interrupted stop or uncertain cleanup
     RECONCILING --> RECONCILING: outcome unknown / retain admission and escalate
@@ -433,7 +436,7 @@ stateDiagram-v2
 
 The recovery arrows describe transitions committed after storage becomes available;
 a crash or lost connection cannot itself append an event. A cancel racing with an
-already committed terminal result returns that result without changing it.
+already committed terminal result conflicts; reading the run returns that result.
 CANCELLING acknowledges intent; only CANCELLED confirms verified cleanup. Normal
 step completion during a pending pause may finish the run at the safe boundary;
 a failure or ambiguous outcome must settle through reconciliation before choosing
@@ -444,9 +447,9 @@ a terminal destination.
 | Session creation accepted | #182 inserts OPEN metadata; no session-created event is currently emitted. |
 | Turn submission committed | #182 inserts `USER_INPUT`, QUEUED run, pinned profile/input identity, receipt and outbox atomically. |
 | Internal checkpoint committed | #182 appends the event, advances checkpoint/version and adds outbox. Admitted runs require #185 lease guards. |
-| Pause, resume, cancel or archive command accepted | Proposed durable intent/receipt and guarded transition; acceptance does not claim external execution has stopped. |
+| Pause, resume or cancel accepted | #186 commits the control checkpoint and replay receipt together. Pending controls preserve admission until a safe boundary. Archive is proposed. |
 | Validated inference result or known failure | #185 commits the checkpoint, outbox and admission release together. Tool progress is proposed. |
-| Lease expiry or uncertain inference outcome | The dispatcher records reconciliation and retains capacity. Expiry before any committed inference intent is recorded separately as recovery evidence. Restart preserves the slot. Verified recovery is proposed. |
+| Lease expiry or uncertain inference outcome | #186 can pause or cancel and release only when expiry precedes a committed inference intent. After intent, uncertain results retain admission for verified recovery. |
 | Read, reconnect or exact command replay | Preserve state and history; replay returns the stored receipt and appends no duplicate event. |
 
 The accepted initial capacity is one active run across all sessions and instances
@@ -502,11 +505,12 @@ flowchart TD
 
 | Interruption | Required recovery |
 |---|---|
-| Inference interrupted before commit | Regenerate the uncommitted step; no exact token continuation guarantee |
+| Inference interrupted before preparation | Pause and release, then reconstruct context on an authorized resume if budgets permit. |
+| Inference outcome unknown after preparation | Retain admission. Recovery requires evidence the old request is quiescent before any replacement. |
 | Tool dispatch uncertain | Inspect stable operation key and execution identity before retry |
 | Tool effect succeeded but result commit lost | Recover evidence/result from the external system |
 | Non-idempotent effect remains ambiguous | Stay RECONCILING; escalate rather than replay |
-| Client loses committed command response | Return the stored receipt without repeating work |
+| Client loses committed command response | Return the stored receipt without repeating work. |
 | Cache lost or incompatible | Reconstruct context from durable records |
 | Workspace missing or changed unexpectedly | Block workspace-dependent execution until verified recovery |
 

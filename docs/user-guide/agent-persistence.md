@@ -9,7 +9,9 @@ trusted registry/provider ports, disabled by default. The separate
 [authenticated API](agent-api.md) adds gated session metadata and queued submission.
 The separate [dispatcher](agent-dispatch.md) runs bounded text turns when enabled.
 Agent V1 seeds one shared, initially empty admission row. The runtime role can
-read and update it. Resume, tool execution and live hosting remain separate work.
+read and update it. The guarded run controls persist their receipts and preserve
+the first claim's deadline and attempt count. Tool execution and live hosting
+remain separate work.
 See the [architecture](../architecture/durable-agent.md), its
 [session/run state charts and transition events](../architecture/durable-agent.md#session-and-run-state-charts), and
 [operating gates](../requirements/agent-operating-contract.md).

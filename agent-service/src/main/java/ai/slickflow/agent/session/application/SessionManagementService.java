@@ -3,10 +3,16 @@ package ai.slickflow.agent.session.application;
 import ai.slickflow.agent.session.application.port.in.ManageSessions;
 import ai.slickflow.agent.session.application.port.out.AgentStore;
 import ai.slickflow.agent.session.application.port.out.ModelPins;
+import ai.slickflow.agent.session.application.port.out.RunCommands;
 import ai.slickflow.agent.session.application.port.out.TransactionBoundary;
 import ai.slickflow.agent.session.domain.AccessPolicy;
 import ai.slickflow.agent.session.domain.AgentState.Conflict;
 import ai.slickflow.agent.session.domain.AgentState.Run;
+import ai.slickflow.agent.session.domain.AgentState.RunStatus;
+import ai.slickflow.agent.session.domain.RunControl.Accepted;
+import ai.slickflow.agent.session.domain.RunControl.Action;
+import ai.slickflow.agent.session.domain.RunControl.Command;
+import ai.slickflow.agent.session.domain.RunControl.Request;
 import ai.slickflow.agent.session.domain.AgentState.Session;
 import ai.slickflow.agent.session.domain.AgentState.StartRun;
 import ai.slickflow.agent.session.domain.AgentState.Unavailable;
@@ -25,19 +31,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
+import lombok.RequiredArgsConstructor;
 
 /** Authenticated commands; model resolution never executes inference or runs inside a session lock. */
+@RequiredArgsConstructor
 public final class SessionManagementService implements ManageSessions {
     private final AgentStore store;
     private final TransactionBoundary transactions;
     private final ModelPins models;
     private final AccessPolicy policy;
     private final Supplier<UUID> ids;
-
-    public SessionManagementService(AgentStore store, TransactionBoundary transactions, ModelPins models,
-            AccessPolicy policy, Supplier<UUID> ids) {
-        this.store = store; this.transactions = transactions; this.models = models; this.policy = policy; this.ids = ids;
-    }
+    private final RunCommands commands;
 
     @Override public Created create(Caller caller, UUID projectId, String title, UUID key) {
         Grant grant = policy.authorize(caller, Permission.SESSION_WRITE);
@@ -91,6 +95,32 @@ public final class SessionManagementService implements ManageSessions {
             return run;
         });
     }
+
+    @Override public Accepted control(Caller caller, Request request) {
+        Grant grant = policy.authorize(caller, Permission.SESSION_WRITE);
+        required(request);
+        var target = execute(() -> {
+            var run = store.findRun(request.runId()).orElseThrow(() -> new ApiFailure(Code.NOT_FOUND));
+            return new ControlTarget(run, owned(caller, grant, run.sessionId()));
+        });
+        var command = new Command(request, target.session().id(), target.session().projectId(),
+                caller.issuer(), caller.subject(), ApiDigests.control(request));
+        var replay = execute(() -> commands.replayControl(command));
+        if (replay.isPresent()) return replay.get();
+        if (request.action() == Action.RESUME) authorizeResume(grant, target, request);
+        return execute(() -> commands.control(command));
+    }
+
+    private void authorizeResume(Grant grant, ControlTarget target, Request request) {
+        var run = target.run();
+        if (run.status() != RunStatus.PAUSED || run.version() != request.version()) throw new ApiFailure(Code.CONFLICT);
+        UUID profileId = request.profileId() == null ? run.profileRevisionId() : request.profileId();
+        if (!policy.profiles(grant, target.session().projectId(), true).contains(profileId))
+            throw new ApiFailure(Code.FORBIDDEN);
+        if (!models.resolve(profileId).id().equals(profileId)) throw new ApiFailure(Code.MODEL_UNAVAILABLE);
+    }
+
+    private record ControlTarget(Run run, Session session) {}
 
     @Override public List<PublicProfile> profiles(Caller caller, UUID projectId) {
         Grant grant = policy.authorize(caller, Permission.PROFILE_READ);
