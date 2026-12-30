@@ -2,6 +2,7 @@ package ai.slickflow.agent.model.domain;
 
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
 
@@ -23,13 +24,17 @@ public final class InferenceState {
             properties.keySet().forEach(InferenceState::name);
         }
     }
-    public record Request(List<Message> messages, List<ToolDefinition> tools, boolean jsonObject) {
+    public record Request(List<Message> messages, List<ToolDefinition> tools, boolean jsonObject,
+                          OptionalLong deadlineNanos) {
+        public Request(List<Message> messages, List<ToolDefinition> tools, boolean jsonObject) {
+            this(messages, tools, jsonObject, OptionalLong.empty());
+        }
         public Request {
             require(messages != null && !messages.isEmpty() && messages.size() <= 64 && tools != null && tools.size() <= 16);
             messages = List.copyOf(messages); tools = List.copyOf(tools);
             require(messages.stream().mapToLong(message -> message.content().length()).sum() <= 131072);
             require(tools.stream().map(ToolDefinition::name).distinct().count() == tools.size());
-            require(!jsonObject || tools.isEmpty());
+            require((!jsonObject || tools.isEmpty()) && deadlineNanos != null);
         }
         @Override public String toString() { return "InferenceRequest[redacted]"; }
     }

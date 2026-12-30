@@ -35,7 +35,7 @@ execution and worker integration remain outside that acceptance.
 
 - [Control-plane CI and publication](../user-guide/control-plane-ci.md) — native PostgreSQL/image verification, the independent source guard for main-only publication, the OpenBao publisher exchange, and shared Forgejo registry binding for release verification and hosting (#112, #135, #148).
 
-- [Durable remote agent](durable-agent.md) — implemented independent agent-service storage foundation (#182), with [session/run state charts and transition events](durable-agent.md#session-and-run-state-charts); model-profile/inference foundations (#183) are disabled by default; authenticated metadata/submission API (#184) is gated; execution/reconciliation/resume remain proposed (#178); owner-authorized story breakdown is tracked in the [implementation plan](../requirements/agent-implementation-plan.md).
+- [Durable remote agent](durable-agent.md) — implemented independent agent-service storage foundation (#182), with [session/run state charts and transition events](durable-agent.md#session-and-run-state-charts); model-profile/inference foundations (#183) are disabled by default; authenticated metadata/submission API (#184) is gated; initial text turn dispatch (#185) is opt-in and recovery/tool execution remain proposed (#178); owner-authorized story breakdown is tracked in the [implementation plan](../requirements/agent-implementation-plan.md).
 
 - [Agent operating contract](../requirements/agent-operating-contract.md) — #180 operating decisions and fail-closed gates for the proposed agent; development defaults accepted; hosting choices remain gated.
 
@@ -43,4 +43,4 @@ execution and worker integration remain outside that acceptance.
 
 - [Agent model profiles and inference](../user-guide/agent-model-profiles.md) — trusted YAML, immutable revision/manifest matching, bounded provider requests and opt-in qualification evidence (#183); no live model selected.
 
-- [Authenticated agent API](../user-guide/agent-api.md) — OIDC/JWT settings, project/owner grants, atomic acceptance receipts, resource versions and off-event-loop persistence (#184); no execution is started.
+- [Authenticated agent API](../user-guide/agent-api.md) — OIDC/JWT settings, project/owner grants, atomic acceptance receipts, resource versions and off-event-loop persistence (#184); execution is dispatched asynchronously when enabled.

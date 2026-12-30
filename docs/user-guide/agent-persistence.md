@@ -7,9 +7,9 @@ The `agent-service` Maven module provides internal session storage and a health
 endpoint. The separate [model-profile foundation](agent-model-profiles.md) adds
 trusted registry/provider ports, disabled by default. The separate
 [authenticated API](agent-api.md) adds gated session metadata and queued submission.
-Dispatch, run execution, resume and tools remain unimplemented. This foundation does not authorize hosting or live migrations.
-Agent V1 reserves one shared admission row for #185. Migration starts it empty,
-and the runtime role can read and update it. The row does not dispatch queued runs.
+The separate [dispatcher](agent-dispatch.md) runs bounded text turns when enabled.
+Agent V1 seeds one shared, initially empty admission row. The runtime role can
+read and update it. Resume, tool execution and live hosting remain separate work.
 See the [architecture](../architecture/durable-agent.md), its
 [session/run state charts and transition events](../architecture/durable-agent.md#session-and-run-state-charts), and
 [operating gates](../requirements/agent-operating-contract.md).
@@ -46,8 +46,8 @@ loopback on port 8081, exposes health only, and uses a separate bounded pool wit
 four connections by default and an allowed maximum of eight. Blocking database
 health work runs away from reactive event-loop threads. Session HTTP routes require
 the separate API opt-in and complete identity/grant configuration. No workflow
-engine, scheduler or worker launcher is installed. A model client is
-constructed only when the separate trusted model registry is explicitly enabled.
+engine or worker launcher is installed. A model client is constructed when the
+trusted model registry is enabled. Its dispatcher requires a separate opt-in.
 
 Agent connection settings use the `SLICKFLOW_AGENT_DB_URL`,
 `SLICKFLOW_AGENT_DB_USER` and `SLICKFLOW_AGENT_DB_PASSWORD` environment variables.
@@ -105,9 +105,8 @@ no sequence. Events are ordered by their committed session sequence; pages are
 limited to 100 rows. The initial versioned payload format is a bounded string map,
 not arbitrary model output, file content or a secret store.
 
-The storage port does not dispatch runs or enforce the future execution transition,
-lease, fencing and service-wide admission policies. Those require #185/#186;
-one nonterminal run per session alone is insufficient for the accepted global
-one-active-run limit. Outbox publication, step execution, artifact retention,
-authenticated reads and remote mutations are also deferred. No network or model
-call occurs while a storage transaction holds its locks.
+The dispatch port locks the admission row before the session and run and checks
+the database lease, owner, fence and expected version before writing. The
+unfenced checkpoint port refuses writes to admitted runs. No network or model
+call occurs while a storage transaction holds locks. Outbox publication, artifact
+retention and verified recovery remain separate work.

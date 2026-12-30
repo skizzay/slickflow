@@ -149,7 +149,7 @@ create trigger agent_session_identity before update on agent_session for each ro
 create trigger agent_run_identity before update on agent_run for each row
     execute function protect_agent_identity('id', 'session_id', 'profile_revision_id', 'input_event_sequence', 'created_at');
 create trigger run_step_identity before update on run_step for each row
-    execute function protect_agent_identity('id', 'run_id', 'ordinal', 'attempt', 'kind', 'created_at');
+    execute function protect_agent_identity('id', 'run_id', 'ordinal', 'attempt', 'kind', 'input_manifest', 'created_at');
 create trigger outbox_identity before update on outbox for each row
     execute function protect_agent_identity('id', 'session_id', 'run_id', 'event_sequence', 'event_type', 'payload', 'created_at');
 

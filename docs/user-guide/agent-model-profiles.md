@@ -7,7 +7,8 @@ The agent loads trusted immutable llama.cpp profiles and provides a bounded
 internal inference port. It remains usable independently of SlickFlow; a workflow
 adapter supplies an authorized profile identity rather than an inference URL.
 The [authenticated metadata/submission API](agent-api.md) is separately gated
-under #184. Run dispatch, context assembly and tool execution are later stories. No live model has been selected or qualified by this implementation.
+under #184. The [turn dispatcher](agent-dispatch.md) uses these profiles for
+text turns. Live model selection and qualification remain pending.
 See the [architecture](../architecture/durable-agent.md#model-registry-and-inference)
 and [operating gates](../requirements/agent-operating-contract.md).
 
@@ -131,16 +132,17 @@ cap cancels consumption. Redirects and automatic retries are disabled. Concurren
 HTTP requests share a bounded semaphore per canonical origin, so aliases cannot
 partition the same local capacity limit. Conflicting limits for one origin fail
 explicitly. These are local HTTP request limits, not proof that a timed-out remote
-executor stopped. #185/#186 must retain service-wide admission and reconcile
-uncertain execution before retry/replacement.
+executor stopped. #185 retains service-wide admission for uncertain execution.
+#186 owns verified recovery.
 
 Responses require the pinned model identity, one complete assistant choice, valid
 usage within the profile's output/context caps, and a valid finish reason. Tool
 names/arguments must match the requested allowlist and closed schema; truncated,
 duplicate, malformed or wrongly typed results fail. Private reasoning fields are
 never copied into the domain response or persisted by this adapter. No tool is
-executed here. Returned usage is checked after inference; exact preflight prompt
-budgeting and context reconstruction remain #185/#189, not a character-count claim.
+executed here. Returned usage is checked after inference. The dispatcher
+bounds its history and persists the exact request messages. Preflight prompt
+tokenization and later context reconstruction remain separate work.
 
 Failures expose stable model error codes without provider bodies, prompts,
 credentials or raw transport/SQL exceptions. An unavailable or incompatible profile

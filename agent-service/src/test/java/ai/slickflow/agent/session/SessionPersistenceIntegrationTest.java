@@ -15,9 +15,19 @@ import ai.slickflow.agent.session.domain.AgentState.Session;
 import ai.slickflow.agent.session.domain.AgentState.StartRun;
 import ai.slickflow.agent.session.domain.AgentState.Unavailable;
 import ai.slickflow.agent.session.domain.ApiState.Created;
+import ai.slickflow.agent.session.domain.TurnExecution;
+import ai.slickflow.agent.session.domain.TurnExecution.Claim;
+import ai.slickflow.agent.session.domain.TurnExecution.Failure;
+import ai.slickflow.agent.session.domain.TurnExecution.Intent;
+import ai.slickflow.agent.session.domain.TurnExecution.Message;
+import ai.slickflow.agent.session.domain.TurnExecution.Output;
+import ai.slickflow.agent.session.domain.TurnExecution.Role;
 import java.sql.DriverManager;
 import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -114,6 +124,142 @@ class SessionPersistenceIntegrationTest {
             assertThat(slot.get("run_id")).isNull();
             assertThat(slot.get("fence")).isEqualTo(0L);
         });
+    }
+
+    @Test
+    void concurrentDispatchersClaimOneRunAcrossSessionsAndNextClaimUsesNewFence() throws Exception {
+        // Arrange
+        var another = candidateSession("Separate session");
+        sessions.create(another);
+        var first = sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
+        var second = sessions.submit(command(another, UUID.randomUUID(), "c".repeat(64)));
+        var competitorSource = new DriverManagerDataSource(url, runtimeRole, runtimePassword);
+        var competitor = new JdbcAgentStore(new JdbcTemplate(competitorSource));
+        var competitorTx = new TransactionTemplate(new JdbcTransactionManager(competitorSource));
+        var signal = new CountDownLatch(1);
+
+        // Act
+        List<Claim> claims;
+        try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+            var left = threads.submit(() -> {
+                await(signal);
+                return transactions.execute(status -> store.claim(UUID.randomUUID()));
+            });
+            var right = threads.submit(() -> {
+                await(signal);
+                return competitorTx.execute(status -> competitor.claim(UUID.randomUUID()));
+            });
+            signal.countDown();
+            claims = List.of(left.get(10, TimeUnit.SECONDS), right.get(10, TimeUnit.SECONDS)).stream()
+                    .flatMap(Optional::stream).toList();
+        }
+        var winner = claims.getFirst();
+        transactions.executeWithoutResult(status -> store.fail(winner, Failure.MODEL_UNAVAILABLE));
+        var next = transactions.execute(status -> store.claim(UUID.randomUUID())).orElseThrow();
+
+        // Assert
+        assertThat(claims).singleElement().satisfies(claim -> assertThat(claim.run().id()).isEqualTo(first.runId()));
+        assertThat(next.run().id()).isEqualTo(second.runId());
+        assertThat(next.fence()).isEqualTo(winner.fence() + 1);
+    }
+
+    @Test
+    void wrongOwnerFenceOrVersionAndExpiredLeaseCannotCommitAndCapacityIsRetained() {
+        // Arrange
+        var another = candidateSession("Waiting");
+        sessions.create(another);
+        var first = sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
+        var second = sessions.submit(command(another, UUID.randomUUID(), "c".repeat(64)));
+        var claim = transactions.execute(status -> store.claim(UUID.randomUUID())).orElseThrow();
+        var intent = intent(claim);
+        transactions.execute(status -> store.prepare(claim, intent));
+        var wrongOwner = new Claim(claim.run(), UUID.randomUUID(), claim.fence(), claim.deadline());
+        var wrongFence = new Claim(claim.run(), claim.owner(), claim.fence() + 1, claim.deadline());
+        var run = claim.run();
+        var stale = new Run(run.id(), run.sessionId(), run.profileRevisionId(), run.inputEventSequence(),
+                run.checkpointSequence(), run.status(), run.nextAction(), run.version() - 1);
+        var wrongVersion = new Claim(stale, claim.owner(), claim.fence(), claim.deadline());
+
+        // Act
+        var ownerRejected = catchThrowable(() -> finish(wrongOwner, intent));
+        var fenceRejected = catchThrowable(() -> finish(wrongFence, intent));
+        var versionRejected = catchThrowable(() -> finish(wrongVersion, intent));
+        var unfenced = catchThrowable(() -> sessions.checkpoint(checkpoint(first.runId(), 1, RunStatus.SUCCEEDED)));
+        jdbc.update("update dispatch_admission set lease_expires_at=clock_timestamp() - interval '1 second'");
+        var expired = new Claim(claim.run(), claim.owner(), claim.fence(), jdbc.queryForObject(
+                "select lease_expires_at from dispatch_admission", OffsetDateTime.class).toInstant());
+        var expiredRejected = catchThrowable(() -> finish(expired, intent));
+        var replacement = transactions.execute(status -> store.claim(UUID.randomUUID()));
+
+        // Assert
+        assertThat(List.of(ownerRejected, fenceRejected, versionRejected, unfenced, expiredRejected))
+                .allMatch(Conflict.class::isInstance);
+        assertThat(replacement).isEmpty();
+        assertThat(sessions.run(session.id(), first.runId()).status()).isEqualTo(RunStatus.RECONCILING);
+        assertThat(sessions.run(another.id(), second.runId()).status()).isEqualTo(RunStatus.QUEUED);
+        assertThat(jdbc.queryForObject("select run_id from dispatch_admission", UUID.class)).isEqualTo(first.runId());
+        assertThat(jdbc.queryForObject("select status from run_step where run_id=?", String.class, first.runId()))
+                .isEqualTo("RECONCILING");
+    }
+
+    @Test
+    void preparationRequiresSufficientDatabaseTimeAndAnImmutablePinnedManifest() {
+        // Arrange
+        sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
+        var claim = transactions.execute(status -> store.claim(UUID.randomUUID())).orElseThrow();
+        var intent = intent(claim);
+        var wrongPin = new Intent(intent.stepId(), new TurnExecution.Profile(profile.id(), "c".repeat(64), 4096, 64, 500),
+                intent.messages(), intent.deadline());
+
+        // Act
+        var invalidPin = catchThrowable(() -> transactions.execute(status -> store.prepare(claim, wrongPin)));
+        var prepared = transactions.execute(status -> store.prepare(claim, intent));
+        var rewritten = catchThrowable(() -> jdbc.update("update run_step set input_manifest='replacement'"));
+        jdbc.update("update dispatch_admission set lease_expires_at=clock_timestamp() + interval '20 seconds'");
+        var nearlyExpired = new Claim(claim.run(), claim.owner(), claim.fence(), jdbc.queryForObject(
+                "select lease_expires_at from dispatch_admission", OffsetDateTime.class).toInstant());
+        var slowIntent = new Intent(UUID.randomUUID(),
+                new TurnExecution.Profile(profile.id(), profile.digest(), 4096, 64, 30000),
+                intent.messages(), nearlyExpired.deadline());
+        var enoughTime = transactions.execute(status -> store.prepare(nearlyExpired, slowIntent));
+
+        // Assert
+        assertThat(invalidPin).isInstanceOf(Conflict.class);
+        assertThat(prepared).isTrue();
+        assertThat(rewritten).isInstanceOf(DataAccessException.class);
+        assertThat(enoughTime).isFalse();
+        assertThat(count("run_step")).isEqualTo(1);
+    }
+
+    @Test
+    void rollbackKeepsAdmissionAndDiscardsAssistantOutputAndOutboxTogether() {
+        // Arrange
+        var run = sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
+        var claim = transactions.execute(status -> store.claim(UUID.randomUUID())).orElseThrow();
+        var intent = intent(claim);
+        transactions.execute(status -> store.prepare(claim, intent));
+
+        // Act
+        transactions.executeWithoutResult(status -> {
+            store.succeed(claim, intent, new Output("result", 8, 2, false));
+            status.setRollbackOnly();
+        });
+
+        // Assert
+        assertThat(sessions.run(session.id(), run.runId()).status()).isEqualTo(RunStatus.RUNNING);
+        assertThat(jdbc.queryForObject("select run_id from dispatch_admission", UUID.class)).isEqualTo(run.runId());
+        assertThat(jdbc.queryForObject("select status from run_step", String.class)).isEqualTo("RUNNING");
+        assertThat(count("session_event")).isEqualTo(1);
+        assertThat(count("outbox")).isEqualTo(1);
+    }
+
+    private Intent intent(Claim claim) {
+        return new Intent(UUID.randomUUID(), new TurnExecution.Profile(profile.id(), profile.digest(), 4096, 64, 500),
+                List.of(new Message(Role.USER, "fixture input")), claim.deadline());
+    }
+
+    private void finish(Claim claim, Intent intent) {
+        transactions.executeWithoutResult(status -> store.succeed(claim, intent, new Output("result", 8, 2, false)));
     }
 
     @Test

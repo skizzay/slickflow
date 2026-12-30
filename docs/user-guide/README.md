@@ -2,7 +2,7 @@
 
 Instructions for people setting up and using SlickFlow belong here.
 
-- [Agent persistence foundation](agent-persistence.md) — isolated verification, independent agent schema and roles, atomic internal session storage and health-only startup (#182). Remote agent APIs and execution remain unimplemented.
+- [Agent persistence foundation](agent-persistence.md) — isolated verification, independent agent schema and roles, atomic internal session storage and health-only startup (#182). See the separate API and dispatch guides for gated operation.
 
 - [Project-configured GitHub delivery](story-delivery.md) — reusable adapter arguments, SlickFlow's explicit repository/branch profile, advisory CI, frozen reviewed-source checks and human-approved reconciliation (#181).
 
@@ -29,3 +29,5 @@ Planned topics: installation, connecting a repository, approving work, following
 - [Agent model profiles and inference](agent-model-profiles.md) — disabled-by-default registry, immutable deployment pins, scoped secret references, bounded HTTP and explicit qualification utility (#183).
 
 - [Authenticated agent API](agent-api.md) — disabled-by-default JWT session/create/read/queued-run routes, static project/profile grants, durable replay and resource versions (#184).
+
+- [Bounded agent turn dispatch](agent-dispatch.md) — shared PostgreSQL admission, lease fencing, opt-in llama.cpp text turns and uncertain outcome behavior (#185).

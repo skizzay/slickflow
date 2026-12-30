@@ -39,14 +39,14 @@ model path, secret reference, executable or generation setting.
 POST responses are durable acceptance receipts. Their initial resource version
 is zero, including on exact replay; GET returns the current version/state. After
 submission, read the session again to obtain its current ETag before a later
-mutation. Run submission creates QUEUED work only: no dispatcher, inference or
-worker/tool execution starts here. Pause/resume/cancel, events/SSE and archives
-are still unimplemented routes.
+mutation. Submission creates QUEUED work. An enabled [dispatcher](agent-dispatch.md)
+claims it asynchronously and updates the run after inference. Pause/resume/cancel,
+events/SSE and archives are still unimplemented routes.
 
 A session view's version and active-run pointer come from one PostgreSQL snapshot.
 One nonterminal run per session blocks a new turn, including paused or approval
-waits. This does not implement the separate global execution admission budget;
-that remains #185.
+waits. The dispatcher separately enforces the global execution admission budget
+across sessions and service instances.
 
 ## Authentication and application authority
 

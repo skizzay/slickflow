@@ -1,13 +1,12 @@
 # Durable remote agent
 
 Tracks [Epic #178](https://github.com/skizzay/slickflow/issues/178).
-**Owner authorized story breakdown on 2026-12-27. #182 implements storage, #183 model-profile/inference foundations and #184 authenticated metadata/submission APIs; run execution remains proposed.**
+**Owner authorized story breakdown on 2026-12-27. #182 implements storage, #183 model-profile/inference foundations and #184 authenticated metadata/submission APIs and #185 opt-in single-turn execution.**
 See the [implementation order and dependencies](../requirements/agent-implementation-plan.md).
 The [operating contract](../requirements/agent-operating-contract.md) records
 confirmed requirements, accepted development defaults and unresolved owner inputs.
 The storage implementation described below exists in the `agent-service` module.
-The remaining execution, control-command and recovery contracts are proposed, not deployment
-instructions or evidence of integrated recovery. The Epic owns acceptance and
+Tool execution, control commands and recovery beyond fencing uncertain turns are proposed. The Epic owns acceptance and
 scope decisions. [Story delivery tooling](../user-guide/story-delivery.md)
 uses advisory CI and mandatory operator validation from frozen reviewed epic code
 to check native PR links and explicitly reconcile accepted merged child delivery;
@@ -111,7 +110,7 @@ constraints must be made executable with the implementing migration and tests.
 | `session` | ID, project ID, owner issuer/subject, title, workspace ID, OPEN/ARCHIVED status, version, next event sequence, timestamps |
 | `model_profile_revision` | ID, profile key, revision, immutable validated nonsecret configuration, digest, creation time |
 | `run` | ID, session ID, input event sequence, profile revision, instruction/tool-policy revisions, status, next action, checkpoint sequence, version, lease owner/expiry, fence, persisted budgets, optional workflow/job/attempt correlation |
-| `dispatch_admission` | Singleton service-wide admission record, current run reference and version; serializes the initial one-active-run budget across sessions and service instances |
+| `dispatch_admission` | Singleton service-wide admission record with current run, lease owner, expiry and monotonic fence |
 | `event` | Session ID and sequence, optional run ID, type, payload schema version, bounded JSONB payload or artifact reference, timestamp |
 | `step` | ID, run ID, ordinal, attempt, inference/tool kind, status, exact input manifest reference, result reference, timestamps |
 | `tool_call` | ID, step ID, tool name/version, validated argument reference, stable operation key, execution reference, status, result/evidence reference |
@@ -142,7 +141,7 @@ Required constraints and indexes:
 - The singleton dispatch-admission record represents a separate service-wide
   one-active-run limit. Every service instance uses the same persisted record;
   instance-selected keys or local semaphores cannot partition or bypass the limit.
-  A nullable current-run reference, lease and fence will participate in atomic
+  A nullable current-run reference, lease and fence participate in atomic
   admission, checkpoint and release transactions. Per-session uniqueness does not enforce
   this service-wide limit.
 - Profile key/revision and command caller/operation/idempotency key are unique.
@@ -195,11 +194,11 @@ immutability even across restarts. No database lock spans an external call.
 The step table is only a persistence foundation. Agent V1 seeds one
 `dispatch_admission` row with a free slot and fence zero. The runtime role can
 read and update this row. An occupied slot requires a run, lease owner, expiry
-and positive fence. Atomic dispatch claims, lease enforcement,
-persisted execution budgets, instruction/tool-policy pins, artifacts,
-context snapshots and tool calls remain with their respective later stories.
-In particular the per-session unique index does not enforce the accepted global
-one-active-run limit. Dispatch remains disabled pending the #185 claim and execution flow.
+and positive fence. The #185 dispatcher claims the slot and transitions an eligible run in a single
+transaction. It commits one immutable inference intent with the ordered messages,
+profile fingerprint, step/token limits and deadline before calling the provider.
+Tool-policy pins, artifacts, context snapshots and tool calls are proposed.
+See the [dispatch guide](../user-guide/agent-dispatch.md) for configuration and bounds.
 See the [isolated verification and operating limits](../user-guide/agent-persistence.md).
 
 ## Model registry and inference
@@ -210,7 +209,7 @@ bounded HTTP inference adapter and explicit qualification utility. Models are
 **disabled by default**. Enabling a trusted registry imports revisions after
 runtime database validation but makes no startup inference/qualification call.
 The [authenticated session API](../user-guide/agent-api.md) is implemented in #184,
-disabled by default; dispatcher/tool execution remain later stories. See the
+disabled by default. #185 adds a separately enabled dispatcher for text turns. See the
 [model profile and qualification guide](../user-guide/agent-model-profiles.md)
 for implemented fields, tested fixture source, credential/capacity boundaries
 and the distinction between a protocol probe and owner-approved live deployment.
@@ -310,17 +309,16 @@ merely because a connection was lost. Other authorized clients use the same
 contract without a SlickFlow runtime dependency.
 
 These are non-executable architecture models. **#182 implements session storage/atomic checkpoints, and #184 exposes
-authenticated creation/read/queued-submission routes.** Its checkpoint port
-rejects stale versions and terminal source runs, but does not enforce the full
-transition graph below. Dispatch, control commands and recovery remain proposed
-under #185–#186/#190–#191. Archive management is also proposed; no archive command
-or endpoint exists in the foundation.
+authenticated creation/read/queued-submission routes. #185 implements the
+lease-guarded claim, inference checkpoint, terminal failure and uncertain-result
+transitions.** Pause, cancellation, resuming a run, archiving and tool-related
+transitions remain proposed under the later stories.
 
 Arrow labels name the triggering command or observed event and, after a slash,
 the committed outcome where useful. Labels are conceptual event descriptions,
 not a new wire-event enumeration. `USER_INPUT` is the concrete event type already
-written by submission. Other checkpoint event types are currently supplied by
-the trusted internal caller; later stories must define their versioned vocabulary.
+written by submission. The dispatcher emits `ASSISTANT_OUTPUT`, `RUN_FAILED`
+or `RUN_RECONCILING`.
 Rejected commands append no event or state change. An exact command replay returns
 its existing receipt without repeating a transition.
 
@@ -369,7 +367,7 @@ identity, history, pinned configuration and consumed budgets.
 ```mermaid
 stateDiagram-v2
     [*] --> QUEUED: submission committed / USER_INPUT
-    QUEUED --> RUNNING: admission and execution claim committed
+    QUEUED --> RUNNING: committed admission, lease and fence
     QUEUED --> PAUSED: pause accepted before execution / safe pause committed
     QUEUED --> FAILED: permanent admission or configuration failure committed
     RUNNING --> RUNNING: validated inference or tool result / checkpoint committed
@@ -379,8 +377,8 @@ stateDiagram-v2
     RUNNING --> WAITING_APPROVAL: approval required at safe boundary / wait committed
     PAUSED --> QUEUED: resume authorized / continuation queued
     WAITING_APPROVAL --> QUEUED: required approval verified and resume authorized
-    RUNNING --> SUCCEEDED: final result and quiescence verified / completion committed
-    RUNNING --> FAILED: unrecoverable failure and quiescence verified / failure committed
+    RUNNING --> SUCCEEDED: validated complete response / ASSISTANT_OUTPUT
+    RUNNING --> FAILED: known rejection or exhausted budget / RUN_FAILED
     note right of RUNNING
         Service-wide admission, live lease, fence and version guard writes.
         External calls occur outside the checkpoint transaction.
@@ -392,8 +390,8 @@ stateDiagram-v2
 ```
 
 SUCCEEDED, FAILED and CANCELLED are terminal. They have no resume or retry edge;
-a new authorized turn creates a new run. The diagram shows target runtime policy,
-not scheduling that is enabled in #182. Cancellation and interruption paths are
+a new authorized turn creates a new run. #185 implements the direct queued,
+running and terminal path. Cancellation and interruption paths are
 shown separately to keep the normal progression readable; both views describe
 the same persisted run, not two state machines.
 
@@ -415,7 +413,7 @@ stateDiagram-v2
     PAUSED --> CANCELLING: cancel accepted / verify required cleanup
     WAITING_APPROVAL --> CANCELLING: cancel accepted / verify required cleanup
     CANCELLING --> CANCELLED: stop and cleanup verified / cancellation committed
-    RUNNING --> RECONCILING: lease expired, restart or uncertain outcome observed
+    RUNNING --> RECONCILING: lease expired or inference outcome uncertain / RUN_RECONCILING
     PAUSING --> RECONCILING: interrupted pause or uncertain in-flight outcome
     CANCELLING --> RECONCILING: interrupted stop or uncertain cleanup
     RECONCILING --> RECONCILING: outcome unknown / retain admission and escalate
@@ -443,18 +441,17 @@ a terminal destination.
 |---|---|
 | Session creation accepted | #182 inserts OPEN metadata; no session-created event is currently emitted. |
 | Turn submission committed | #182 inserts `USER_INPUT`, QUEUED run, pinned profile/input identity, receipt and outbox atomically. |
-| Internal checkpoint committed | #182 atomically appends the caller-supplied event, advances checkpoint/version and adds outbox; full execution-transition guards are deferred. |
+| Internal checkpoint committed | #182 appends the event, advances checkpoint/version and adds outbox. Admitted runs require #185 lease guards. |
 | Pause, resume, cancel or archive command accepted | Proposed durable intent/receipt and guarded transition; acceptance does not claim external execution has stopped. |
-| Inference/tool progress or terminal result verified | Proposed validated result/evidence and checkpoint; apply budget, lease/fence/version and admission guards. |
-| Restart, lease expiry or uncertain external outcome observed | Proposed reconciliation from committed state; retain capacity for uncertain execution/effects and reconcile before replacement. |
+| Validated inference result or known failure | #185 commits the checkpoint, outbox and admission release together. Tool progress is proposed. |
+| Lease expiry or uncertain inference outcome | #185 records reconciliation and retains capacity. Restart preserves the slot. Verified recovery is proposed. |
 | Read, reconnect or exact command replay | Preserve state and history; replay returns the stored receipt and appends no duplicate event. |
 
 The accepted initial capacity is one active run across all sessions and instances
-of the agent service. Story #185 must implement atomic admission by locking the
-singleton persisted admission record, checking its current owner and committing
-the selected run's claim/lease/fence with that record in one short transaction.
-Competing dispatchers cannot admit different sessions concurrently. This is a
-proposed enforcement contract, not implemented scheduling behavior.
+of the agent service sharing the agent schema. #185 locks the singleton
+admission row, checks its current owner and commits the selected run's claim,
+lease and fence in one short transaction. Competing dispatchers cannot admit
+different sessions concurrently. Claiming another run requires a free slot.
 
 Queued work consumes no admission slot. A claimed run retains the slot through
 RUNNING, PAUSING and CANCELLING, and while RECONCILING has active or uncertain
@@ -464,6 +461,11 @@ verified quiescence and the corresponding checkpoint commit. A safely PAUSED or
 WAITING_APPROVAL run may release it once no execution/effect remains outstanding;
 its resume must reacquire service-wide admission. Per-session nonterminal
 uniqueness remains in force even when its service-wide slot is released.
+
+The first turn implementation performs steps 1 and 2, assembles a bounded
+history of complete pairs in step 3, then commits one complete text response or
+a sanitized failure in step 4. Tool work and recovery continuation remain
+proposed.
 
 1. Persist user input, queued run, pinned configuration and receipt together.
 2. Acquire service-wide admission and claim eligible work in one short transaction
