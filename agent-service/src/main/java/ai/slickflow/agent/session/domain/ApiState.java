@@ -1,8 +1,10 @@
 package ai.slickflow.agent.session.domain;
 
+import ai.slickflow.agent.session.domain.AgentState.Event;
 import ai.slickflow.agent.session.domain.AgentState.Session;
 import ai.slickflow.agent.session.domain.ApiFailure.Code;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -42,6 +44,10 @@ public final class ApiState {
     public record Created(UUID id, long version) { }
     public record Submitted(UUID runId, UUID sessionId, long inputEventSequence, long version) { }
     public record SessionView(Session session, UUID currentRunId) { }
+    public record HistoryPage(List<Event> events, long nextAfter, boolean hasMore) {
+        public HistoryPage { events = List.copyOf(events); }
+        @Override public String toString() { return "HistoryPage[redacted]"; }
+    }
     public record PublicProfile(UUID id, String key, long revision, boolean toolCalling, boolean jsonObject) { }
 
     static void text(String value, int maximum) {

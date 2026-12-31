@@ -7,6 +7,7 @@ import ai.slickflow.agent.session.application.port.out.RunCommands;
 import ai.slickflow.agent.session.application.port.out.TransactionBoundary;
 import ai.slickflow.agent.session.domain.AccessPolicy;
 import ai.slickflow.agent.session.domain.AgentState.Conflict;
+import ai.slickflow.agent.session.domain.AgentState.Event;
 import ai.slickflow.agent.session.domain.AgentState.Run;
 import ai.slickflow.agent.session.domain.AgentState.RunStatus;
 import ai.slickflow.agent.session.domain.RunControl.Accepted;
@@ -22,6 +23,7 @@ import ai.slickflow.agent.session.domain.ApiFailure.Code;
 import ai.slickflow.agent.session.domain.ApiState.Caller;
 import ai.slickflow.agent.session.domain.ApiState.Created;
 import ai.slickflow.agent.session.domain.ApiState.Grant;
+import ai.slickflow.agent.session.domain.ApiState.HistoryPage;
 import ai.slickflow.agent.session.domain.ApiState.Permission;
 import ai.slickflow.agent.session.domain.ApiState.PublicProfile;
 import ai.slickflow.agent.session.domain.ApiState.SessionView;
@@ -66,6 +68,31 @@ public final class SessionManagementService implements ManageSessions {
             policy.requireOwned(caller, grant, view.session());
             return view;
         });
+    }
+
+    @Override public HistoryPage history(Caller caller, UUID sessionId, long after, int limit) {
+        Grant grant = policy.authorize(caller, Permission.SESSION_READ);
+        required(sessionId);
+        if (after < 0 || limit < 1 || limit > 100) throw new ApiFailure(Code.INVALID_REQUEST);
+        return execute(() -> {
+            var session = owned(caller, grant, sessionId);
+            if (after >= session.nextEventSequence()) throw new ApiFailure(Code.INVALID_REQUEST);
+            var rows = store.events(sessionId, after, limit + 1);
+            var events = rows.stream().limit(limit).map(SessionManagementService::publicEvent).toList();
+            return new HistoryPage(events, events.isEmpty() ? after : events.getLast().sequence(), rows.size() > limit);
+        });
+    }
+
+    private static Event publicEvent(Event event) {
+        return switch (event.type()) {
+            case "USER_INPUT" -> event;
+            case "ASSISTANT_OUTPUT" -> new Event(event.sequence(), event.runId(), event.type(),
+                    Map.of("content", event.payload().getOrDefault("content", "")));
+            case "RUN_PAUSED", "RUN_RESUMED", "RUN_PAUSE_REQUESTED", "RUN_CANCEL_REQUESTED",
+                 "RUN_CANCELLED", "RUN_FAILED", "RUN_RECONCILING" ->
+                    new Event(event.sequence(), event.runId(), event.type(), Map.of());
+            default -> new Event(event.sequence(), event.runId(), "REDACTED", Map.of());
+        };
     }
 
     @Override public Submitted submit(Caller caller, UUID sessionId, UUID profileId, Map<String, String> input,

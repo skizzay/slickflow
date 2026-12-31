@@ -287,6 +287,13 @@ non-disclosing 404, state/replay conflicts to 409, oversize to 413, throttling t
 429 (proposed quotas), missing version preconditions to 428, and temporary service failure to 503. Errors expose a stable code and request
 ID without SQL, prompts, credentials or internal exceptions.
 
+The internal history use case checks the session read grant and ownership before
+reading an ordered page. It uses an exclusive session sequence cursor, caps a
+page at 100 events and uses one lookahead row. It exposes user input and
+assistant text and removes internal payloads from progress events. Unrecognized
+events preserve their sequence as redacted entries. HTTP pagination, SSE, and
+retention-gap handling remain proposed.
+
 SSE event IDs are committed session sequence numbers; reconnect supports
 `Last-Event-ID` and repeats authorization. Retention gaps return an explicit
 history-gap response with a recoverable snapshot/history cursor. Events expose
