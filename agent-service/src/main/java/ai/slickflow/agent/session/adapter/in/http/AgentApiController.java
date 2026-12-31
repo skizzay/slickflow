@@ -2,6 +2,8 @@ package ai.slickflow.agent.session.adapter.in.http;
 
 import ai.slickflow.agent.session.application.port.in.ManageSessions;
 import ai.slickflow.agent.session.domain.AgentState.Run;
+import ai.slickflow.agent.session.domain.RunControl.Action;
+import ai.slickflow.agent.session.domain.RunControl.Request;
 import ai.slickflow.agent.session.domain.ApiFailure;
 import ai.slickflow.agent.session.domain.ApiFailure.Code;
 import ai.slickflow.agent.session.domain.ApiState.Caller;
@@ -10,6 +12,7 @@ import ai.slickflow.agent.session.domain.ApiState.Permission;
 import ai.slickflow.agent.session.domain.ApiState.SessionView;
 import java.net.URI;
 import java.util.List;
+import java.util.Locale;
 import java.util.Arrays;
 import java.util.Set;
 import java.util.UUID;
@@ -87,6 +90,21 @@ public final class AgentApiController {
         });
     }
 
+    @PostMapping(path = "/runs/{id}/{action:pause|resume|cancel}", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Mono<ResponseEntity<ControlBody>> control(Authentication authentication, @PathVariable String id,
+            @PathVariable String action, @RequestHeader HttpHeaders headers, @RequestBody Mono<byte[]> body) {
+        return requiredBody(body).flatMap(bytes -> blocking(() -> {
+            long version = expected(headers);
+            var command = Action.valueOf(action.toUpperCase(Locale.ROOT));
+            var profile = json.control(bytes);
+            if (profile != null && command != Action.RESUME) throw new ApiFailure(Code.INVALID_REQUEST);
+            var result = sessions.control(caller(authentication), new Request(ApiJson.uuid(id), command, profile, key(headers), version));
+            return ResponseEntity.accepted().location(URI.create("/api/agent/v1/runs/" + result.runId()))
+                    .cacheControl(CacheControl.noStore()).eTag(Long.toString(result.version()))
+                    .body(new ControlBody(result.runId(), result.status().name(), result.version()));
+        }));
+    }
+
     @GetMapping("/model-profiles")
     public Mono<ResponseEntity<ProfilesBody>> profiles(Authentication authentication, @RequestParam String projectId) {
         return blocking(() -> ResponseEntity.ok().cacheControl(CacheControl.noStore())
@@ -127,6 +145,7 @@ public final class AgentApiController {
 
     public record CreatedBody(UUID id, long version) { }
     public record SubmittedBody(UUID runId, UUID sessionId, long inputEventSequence, long version) { }
+    public record ControlBody(UUID runId, String status, long version) { }
     public record ProfilesBody(List<PublicProfile> profiles) { }
     public record SessionBody(UUID id, UUID projectId, String title, String status, long version, long nextEventSequence, UUID currentRunId) {
         static SessionBody from(SessionView view) {

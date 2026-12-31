@@ -28,6 +28,8 @@ resource IDs and replay digests are never accepted from the request body.
 | GET `/sessions/{id}` | Owned session UUID | 200 with ID/project/title/status/version/next sequence/current nonterminal run ID; ETag |
 | POST `/sessions/{id}/runs` | `profileId`, `input` string map; UUID `Idempotency-Key` and quoted numeric `If-Match` of the session version | 202 with run/session IDs, input event sequence and initial run version; run Location and ETag |
 | GET `/runs/{id}` | Owned run UUID | 200 with session/profile pin, input/checkpoint sequence, status, next action and version; ETag |
+| POST `/runs/{id}/pause` or `/cancel` | Empty JSON object, UUID `Idempotency-Key` and quoted numeric run `If-Match` | 202 with run ID, accepted status and version; run Location and ETag |
+| POST `/runs/{id}/resume` | Same headers and empty JSON object or optional `profileId` for a qualified replacement | 202 with run ID, accepted status and version; run Location and ETag |
 | GET `/model-profiles` | `projectId` query parameter | 200 with `profiles`: qualified allowed IDs, keys, revisions and tool/JSON capability flags |
 
 Input map limits are 128 keys, 256 units per key, 16,384 per value and 32,768 in
@@ -40,13 +42,24 @@ POST responses are durable acceptance receipts. Their initial resource version
 is zero, including on exact replay; GET returns the current version/state. After
 submission, read the session again to obtain its current ETag before a later
 mutation. Submission creates QUEUED work. An enabled [dispatcher](agent-dispatch.md)
-claims it asynchronously and updates the run after inference. Pause/resume/cancel,
-events/SSE and archives are still unimplemented routes.
+claims it asynchronously and updates the run after inference. Run controls use
+the run ETag, rather than the session ETag. They require the session write grant
+and ownership. A control receipt preserves the original accepted version and
+status on exact replay. Read the run again to observe settlement. A conflicting
+key, stale version, or invalid transition returns 409. Events/SSE and archive
+routes are later stories.
 
 A session view's version and active-run pointer come from one PostgreSQL snapshot.
 One nonterminal run per session blocks a new turn, including paused or approval
 waits. The dispatcher separately enforces the global execution admission budget
 across sessions and service instances.
+
+A queued run can pause or cancel immediately. An in-flight request can enter
+`PAUSING` or `CANCELLING` while the provider settles. A cancellation accepted
+during reconciliation records the intent and preserves the slot while the remote
+outcome is uncertain. An authorized resume queues the same paused run from its
+committed state. Resume rechecks the current profile grant and qualification,
+including for an explicit model change. See [dispatch and recovery](agent-dispatch.md#failure-and-restart-behavior).
 
 ## Authentication and application authority
 

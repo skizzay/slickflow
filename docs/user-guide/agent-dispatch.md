@@ -61,13 +61,30 @@ An unavailable pinned profile or inference credential fails before the request
 is sent, so that failure releases the slot. The model use case verifies the
 persisted profile fingerprint when it resolves the profile for execution.
 
-A timeout, interrupted transport, oversized response or lease expiry can leave
-the provider executing. The agent records `RUN_RECONCILING`, keeps the slot, and
-admits no replacement. The original worker cannot commit after expiry. Restart
-preserves the database record and does not retry an uncertain turn.
-[#186](https://github.com/skizzay/slickflow/issues/186) owns safe recovery and
-pause/cancel behavior. An expired lease alone is insufficient evidence to free
-the slot.
+A timeout, interrupted transport, oversized response, or lease expiry after
+preparation can leave the provider executing. The agent records
+`RUN_RECONCILING` and retains admission. The original worker cannot commit after
+expiry, and restart preserves uncertain admission. Cancellation records intent
+while quiescence remains unknown.
+
+When a lease expires before any inference intent commits, the dispatcher can
+prove that this run never reached the provider. It records `RUN_PAUSED` with
+`LEASE_EXPIRED_BEFORE_INFERENCE`, clears admission, and allows an authorized
+resume. A pending cancellation settles to `RUN_CANCELLED` in this case. The
+next claim uses a fresh fence. Resume rebuilds context from the original input
+and committed history, without relying on a KV cache. A prepared intent with
+unknown provider outcome requires evidence of quiescence before it can be
+retried or released. This implementation has no provider proof for that case.
+
+Pause during a live call waits at the safe boundary. A complete valid response
+can finish the turn while pause is pending. If cancellation commits before the
+provider result, a later verified completion settles cancellation without
+publishing assistant output. A result that commits first stays terminal.
+Restart does not reset the two-claim limit or the 300-second time budget, which
+starts on the first claim. Each claim still has a lease of at most 150 seconds.
+A turn can prepare one inference step. A paused run without a prepared step may
+resume with an explicitly selected, authorized and qualified profile. The
+checkpoint retains the previous and replacement profile IDs.
 
 ## Verification
 

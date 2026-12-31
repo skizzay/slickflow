@@ -39,12 +39,23 @@ public final class ApiJson {
         for (var entry : node.properties()) input.put(entry.getKey(), text(entry.getValue()));
         return new Submit(uuid(text(root.get("profileId"))), Map.copyOf(input));
     }
+    public UUID control(byte[] body) {
+        var root = root(body);
+        if (root.isEmpty()) return null;
+        if (root.size() != 1 || !root.has("profileId")) throw invalid();
+        return uuid(text(root.get("profileId")));
+    }
     private JsonNode object(byte[] body, Set<String> fields) {
+        var root = root(body);
+        if (root.size() != fields.size() || fields.stream().anyMatch(field -> !root.has(field))) throw invalid();
+        return root;
+    }
+    private JsonNode root(byte[] body) {
         if (body == null || body.length == 0) throw invalid();
         if (body.length > maximumBytes) throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE);
         try {
             var root = json.readTree(body);
-            if (root == null || !root.isObject() || (root.size() != fields.size() || fields.stream().anyMatch(field -> !root.has(field)))) throw invalid();
+            if (root == null || !root.isObject()) throw invalid();
             return root;
         } catch (RuntimeException failure) { throw invalid(); }
     }

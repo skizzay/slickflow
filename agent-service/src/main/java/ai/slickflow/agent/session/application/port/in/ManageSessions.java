@@ -1,6 +1,8 @@
 package ai.slickflow.agent.session.application.port.in;
 
 import ai.slickflow.agent.session.domain.AgentState.Run;
+import ai.slickflow.agent.session.domain.RunControl.Accepted;
+import ai.slickflow.agent.session.domain.RunControl.Request;
 import ai.slickflow.agent.session.domain.ApiState.Caller;
 import ai.slickflow.agent.session.domain.ApiState.Created;
 import ai.slickflow.agent.session.domain.ApiState.PublicProfile;
@@ -15,5 +17,6 @@ public interface ManageSessions {
     SessionView session(Caller caller, UUID sessionId);
     Submitted submit(Caller caller, UUID sessionId, UUID profileId, Map<String, String> input, UUID key, long expectedSessionVersion);
     Run run(Caller caller, UUID runId);
+    Accepted control(Caller caller, Request request);
     List<PublicProfile> profiles(Caller caller, UUID projectId);
 }

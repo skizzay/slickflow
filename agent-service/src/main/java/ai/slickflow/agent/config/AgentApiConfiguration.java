@@ -5,6 +5,7 @@ import ai.slickflow.agent.session.adapter.in.http.ApiErrors;
 import ai.slickflow.agent.session.adapter.in.http.ApiJson;
 import ai.slickflow.agent.session.adapter.out.model.ModelsModelPins;
 import ai.slickflow.agent.session.adapter.out.persistence.JdbcAgentStore;
+import ai.slickflow.agent.session.adapter.out.persistence.JdbcTurnStore;
 import ai.slickflow.agent.session.adapter.out.persistence.JdbcAgentTransactions;
 import ai.slickflow.agent.session.application.SessionManagementService;
 import ai.slickflow.agent.session.application.port.in.ManageSessions;
@@ -50,7 +51,7 @@ public class AgentApiConfiguration {
     @Bean
     ManageSessions manageSessions(AgentApiSettings settings, JdbcTemplate jdbc, PlatformTransactionManager transactions, Models models) {
         return new SessionManagementService(new JdbcAgentStore(jdbc), new JdbcAgentTransactions(transactions),
-                new ModelsModelPins(models), settings.policy(), UUID::randomUUID);
+                new ModelsModelPins(models), settings.policy(), UUID::randomUUID, new JdbcTurnStore(jdbc));
     }
     @Bean ApiJson apiJson(AgentApiSettings settings) { return new ApiJson(settings.maxBodyBytes()); }
     @Bean WebFluxConfigurer agentApiCodecs(AgentApiSettings settings) {

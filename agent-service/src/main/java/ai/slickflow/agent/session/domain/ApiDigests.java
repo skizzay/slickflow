@@ -28,6 +28,14 @@ public final class ApiDigests {
             for (var entry : new TreeMap<>(input).entrySet()) { text(output, entry.getKey()); text(output, entry.getValue()); }
         });
     }
+    public static String control(RunControl.Request request) {
+        return hash(output -> {
+            text(output, "agent-control-run-v1"); text(output, request.runId().toString());
+            text(output, request.action().name());
+            text(output, request.profileId() == null ? "" : request.profileId().toString());
+            output.writeLong(request.version());
+        });
+    }
     public static Map<String, String> input(Map<String, String> input) {
         try {
             var copy = Map.copyOf(input);
