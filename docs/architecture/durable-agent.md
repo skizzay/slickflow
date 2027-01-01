@@ -116,6 +116,7 @@ constraints must be made executable with the implementing migration and tests.
 | `tool_call` | ID, step ID, tool name/version, validated argument reference, stable operation key, execution reference, status, result/evidence reference |
 | `context_snapshot` | ID, session ID, covered event sequence, summary artifact reference, source manifest, summarizer profile revision |
 | `artifact` | Project ID and opaque artifact UUID, SHA-256 digest, byte size and creation time. The runtime can insert and read metadata. |
+| `run_workspace` | Immutable run/project pairing, repository, commit, branch, generation and same-project snapshot artifact. |
 | `command_receipt` | Caller issuer/subject, operation, idempotency key, request digest, resulting resource IDs, durable response status/reference |
 | `outbox` | ID, aggregate ID, event type, bounded payload/reference, delivery status, retry metadata |
 
@@ -199,7 +200,8 @@ profile fingerprint, step/token limits and deadline before calling the provider.
 The JDBC dispatch adapter owns lease and fence enforcement. It uses the session
 adapter's locks and checkpoint writer so both paths apply the same event sequence
 and outbox rules.
-Artifact metadata is persisted. Tool-policy pins, artifact storage, context snapshots and tool calls are proposed.
+Artifact storage and guarded workspace recovery are implemented for the managed local adapter.
+Tool-policy pins, context summaries and tool calls remain proposed.
 See the [dispatch guide](../user-guide/agent-dispatch.md) for configuration and bounds.
 See the [isolated verification and operating limits](../user-guide/agent-persistence.md).
 
@@ -548,6 +550,13 @@ recover lost files. Artifact access uses project authorization; define retention
 deletion, encryption and backup/restore responsibilities before hosting. Store
 minimum necessary content, redact before persistence and exclude credentials and
 private model reasoning. Public evidence contains only sanitized fixtures.
+
+The #188 local adapter serializes publication and orphan removal with a
+transaction-scoped PostgreSQL lock per artifact. The local write and rename
+precede the metadata insert; no remote store call is involved. A verified
+snapshot can be restored into a managed run directory. Resume and dispatch
+recheck the immutable pin, manifest digest, marker, and required file bytes
+before continuing. See the [artifact and workspace guide](../user-guide/agent-artifacts.md).
 
 KV/prompt caches are optional disposable acceleration, keyed by exact rendered
 prompt plus compatible artifact/runtime/template/settings identity and security

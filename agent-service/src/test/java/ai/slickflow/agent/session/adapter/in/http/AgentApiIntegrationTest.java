@@ -491,6 +491,33 @@ class AgentApiIntegrationTest extends AgentApiFixture {
         }
     }
 
+    @Test
+    void missingPinnedSnapshotRefusesResumeWithoutChangingRunVersion() throws Exception {
+        // Arrange
+        var sessionId = createdSession(ownerToken, project);
+        var submitted = send("POST", "/sessions/" + sessionId + "/runs", ownerToken, runBody("fixture"), UUID.randomUUID(), "\"0\"");
+        var runId = UUID.fromString(tree(submitted).path("runId").stringValue());
+        var snapshot = UUID.randomUUID();
+        admin.update("insert into agent.artifact(project_id,id,sha256,size_bytes) values (?,?,?,0)",
+                project, snapshot, "a".repeat(64));
+        admin.update("""
+                insert into agent.run_workspace(run_id,session_id,project_id,snapshot_id,repository,commit_id,branch,generation)
+                values (?,?,?,?,?,?,?,1)
+                """, runId, sessionId, project, snapshot, "demo/repo", "b".repeat(40), "main");
+        var path = "/runs/" + runId;
+        send("POST", path + "/pause", ownerToken, "{}", UUID.randomUUID(), "\"0\"");
+
+        // Act
+        var resume = send("POST", path + "/resume", ownerToken, "{}", UUID.randomUUID(), "\"1\"");
+        var current = send("GET", path, ownerToken, null, null, null);
+
+        // Assert
+        assertThat(resume.statusCode()).isEqualTo(409);
+        assertThat(tree(resume).path("code").stringValue()).isEqualTo("WORKSPACE_UNVERIFIED");
+        assertThat(tree(current).path("status").stringValue()).isEqualTo("PAUSED");
+        assertThat(tree(current).path("version").longValue()).isEqualTo(1);
+    }
+
     private UUID queuedRun() throws Exception {
         var sessionId = createdSession(ownerToken, project);
         var submitted = send("POST", "/sessions/" + sessionId + "/runs", ownerToken,

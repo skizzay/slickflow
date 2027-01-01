@@ -45,4 +45,6 @@ execution and worker integration remain outside that acceptance.
 
 - [Authenticated agent API](../user-guide/agent-api.md) — OIDC/JWT settings, project/owner grants, atomic acceptance receipts, resource versions and off-event-loop persistence (#184); execution is dispatched asynchronously when enabled.
 
+- [Agent artifacts and workspace recovery](../user-guide/agent-artifacts.md) — #188 storage and workspace invariants.
+
 - [Agent committed events](../user-guide/agent-api.md#committed-event-history-and-streaming) — #187 durable sequence pagination, SSE, and gap handling.

@@ -21,7 +21,8 @@ epic/story branch flow, native Development links and merge-driven closure policy
 Its [architecture](../architecture/durable-agent.md) distinguishes the #182 storage
 foundation, #183 model profiles, #184 authenticated intake and #185 opt-in
 text turn dispatch, #186 guarded run controls and pre-inference recovery, and
-#187 pagination and reconnectable streaming of committed events.
+#187 pagination and reconnectable streaming of committed events. #188 adds
+managed local artifacts and snapshot recovery for required workspace files.
 Ambiguous outcome recovery and tool execution remain proposed. Live model
 selection and qualification remain owner-gated.
 Operating decisions are tracked in #180's [operating contract](agent-operating-contract.md);

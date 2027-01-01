@@ -1,6 +1,17 @@
 package ai.slickflow.agent.session;
 
 import ai.slickflow.agent.AgentDatabaseMigrator;
+import ai.slickflow.agent.artifact.adapter.out.JacksonSnapshotCodec;
+import ai.slickflow.agent.artifact.adapter.out.JdbcArtifactCatalog;
+import ai.slickflow.agent.artifact.adapter.out.LocalArtifactBytes;
+import ai.slickflow.agent.artifact.adapter.out.LocalWorkspaceFiles;
+import ai.slickflow.agent.artifact.application.ArtifactService;
+import ai.slickflow.agent.artifact.domain.ArtifactState;
+import ai.slickflow.agent.artifact.domain.ArtifactState.Code;
+import ai.slickflow.agent.artifact.domain.ArtifactState.Key;
+import ai.slickflow.agent.artifact.domain.ArtifactState.Pin;
+import ai.slickflow.agent.artifact.domain.ArtifactState.Snapshot;
+import ai.slickflow.agent.artifact.domain.ArtifactState.Workspace;
 import ai.slickflow.agent.session.adapter.out.persistence.JdbcAgentStore;
 import ai.slickflow.agent.session.adapter.out.persistence.JdbcAgentTransactions;
 import ai.slickflow.agent.session.adapter.out.persistence.JdbcTurnStore;
@@ -29,6 +40,10 @@ import ai.slickflow.agent.session.domain.TurnExecution.Message;
 import ai.slickflow.agent.session.domain.TurnExecution.Output;
 import ai.slickflow.agent.session.domain.TurnExecution.Role;
 import java.sql.DriverManager;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Base64;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -41,6 +56,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.dao.DataAccessException;
@@ -54,6 +70,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 
 /** Disposable real PostgreSQL only; no production database or inference provider. */
 class SessionPersistenceIntegrationTest {
+    private final String abcDigest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
     private final String adminUrl = System.getenv("SLICKFLOW_DB_URL");
     private final String adminUser = System.getenv("SLICKFLOW_DB_USER");
     private final String adminPassword = System.getenv("SLICKFLOW_DB_PASSWORD");
@@ -112,6 +129,196 @@ class SessionPersistenceIntegrationTest {
             if (runtimeRole != null) sql.execute("drop role if exists " + runtimeRole);
             if (ownerRole != null) sql.execute("drop role if exists " + ownerRole);
         }
+    }
+
+    @Test
+    void promotionChecksContentAndProjectBeforeReturningCommittedBytes(@TempDir Path root) throws Exception {
+        // Arrange
+        var artifacts = artifacts(root);
+        var project = session.projectId();
+        var id = new Key(project, UUID.randomUUID());
+        var bytes = "abc".getBytes(StandardCharsets.UTF_8);
+
+        // Act
+        var badDigest = catchThrowable(() -> artifacts.promote(project, id, "0".repeat(64), bytes));
+        var invalidBytes = catchThrowable(() -> artifacts.promote(project, id, abcDigest, null));
+        var stored = artifacts.promote(project, id, abcDigest, bytes);
+        var replay = artifacts.promote(project, id, abcDigest, bytes);
+        var foreign = catchThrowable(() -> artifacts.read(UUID.randomUUID(), id));
+        var loaded = artifacts.read(project, id);
+        var competing = catchThrowable(() -> artifacts.promote(project, id,
+                "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", new byte[0]));
+        var protectedFromCleanup = artifacts.reap(id);
+        Files.writeString(root.resolve(project.toString()).resolve(id.id().toString()), "abd");
+        var changed = catchThrowable(() -> artifacts.read(project, id));
+
+        // Assert
+        assertArtifactFailure(badDigest, Code.DIGEST_MISMATCH);
+        assertArtifactFailure(invalidBytes, Code.INVALID);
+        assertArtifactFailure(foreign, Code.NOT_FOUND);
+        assertArtifactFailure(competing, Code.CONFLICT);
+        assertArtifactFailure(changed, Code.DIGEST_MISMATCH);
+        assertThat(replay).isEqualTo(stored);
+        assertThat(loaded).containsExactly(bytes);
+        assertThat(protectedFromCleanup).isFalse();
+        assertThat(count("artifact")).isEqualTo(1);
+    }
+
+    @Test
+    void rollbackLeavesAnOrphanAndBoundedSweepPreservesThePublishedArtifact(@TempDir Path root) throws Exception {
+        // Arrange
+        var project = session.projectId();
+        var artifacts = artifacts(root);
+        var orphan = new Key(project, new UUID(0, 1));
+        var live = new Key(project, new UUID(0, 2));
+        var staged = new Key(project, new UUID(0, 3));
+        var data = "abc".getBytes(StandardCharsets.UTF_8);
+        transactions.executeWithoutResult(status -> {
+            artifacts.promote(project, orphan, abcDigest, data);
+            status.setRollbackOnly();
+        });
+        artifacts.promote(project, live, abcDigest, data);
+        var directory = root.resolve(project.toString());
+        Files.writeString(directory.resolve(staged.id() + ".part"), "staging");
+        Files.writeString(directory.resolve("foreign-name"), "ignore");
+
+        // Act
+        var hidden = catchThrowable(() -> artifacts.read(project, orphan));
+        var presentBeforeSweep = Files.exists(directory.resolve(orphan.id().toString()));
+        var first = artifacts.sweep(project, null, 1);
+        var next = artifacts.sweep(project, first.nextAfter(), 2);
+        var end = artifacts.sweep(project, next.nextAfter(), 2);
+        var invalid = catchThrowable(() -> artifacts.sweep(project, null, 0));
+
+        // Assert
+        assertArtifactFailure(hidden, Code.NOT_FOUND);
+        assertArtifactFailure(invalid, Code.INVALID);
+        assertThat(presentBeforeSweep).isTrue();
+        assertThat(first.nextAfter()).isEqualTo(orphan.id());
+        assertThat(first.removed()).isEqualTo(1);
+        assertThat(next.examined()).isEqualTo(2);
+        assertThat(next.removed()).isEqualTo(1);
+        assertThat(end.examined()).isZero();
+        assertThat(artifacts.read(project, live)).containsExactly(data);
+        assertThat(Files.exists(directory.resolve(orphan.id().toString()))).isFalse();
+        assertThat(Files.exists(directory.resolve(staged.id() + ".part"))).isFalse();
+        assertThat(Files.exists(directory.resolve("foreign-name"))).isTrue();
+    }
+
+    @Test
+    void workspaceRecoveryReturnsExactSnapshotAndRejectsForeignChangedOrLostState(@TempDir Path root) throws Exception {
+        // Arrange
+        var project = session.projectId();
+        var artifacts = artifacts(root);
+        var run = sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64))).runId();
+        var key = new Key(project, UUID.randomUUID());
+        var workspace = new Workspace("demo/repo", "a".repeat(40), "main", 2);
+        var original = new byte[]{0, 1, -1};
+        var snapshot = new Snapshot(workspace, Map.of("src/payload.bin", Base64.getEncoder().encodeToString(original),
+                "README.md", "YWJj"));
+        var metadata = artifacts.capture(project, key, snapshot);
+        var pin = new Pin(run, workspace, key);
+        var foreign = new Key(UUID.randomUUID(), UUID.randomUUID());
+        artifacts.capture(foreign.projectId(), foreign, snapshot);
+
+        // Act
+        var changedIdentity = catchThrowable(() -> artifacts.pin(project,
+                new Pin(run, new Workspace("demo/repo", "a".repeat(40), "main", 3), key)));
+        var crossProject = catchThrowable(() -> artifacts.pin(foreign.projectId(), new Pin(run, workspace, foreign)));
+        artifacts.pin(project, pin);
+        artifacts.pin(project, pin);
+        var recovered = artifacts(root).restore(project, run);
+        artifacts.verifyIfPinned(run);
+        var restoredPath = root.resolve("workspaces").resolve(project.toString()).resolve(run.toString());
+        var recoveredBytes = Files.readAllBytes(restoredPath.resolve("src/payload.bin"));
+        Files.writeString(restoredPath.resolve("README.md"), "changed checkout");
+        var changedCheckout = catchThrowable(() -> artifacts.verifyIfPinned(run));
+        var refusedOverwrite = catchThrowable(() -> artifacts.restore(project, run));
+        var unchangedEdit = Files.readString(restoredPath.resolve("README.md"));
+        var hidden = catchThrowable(() -> artifacts.restore(foreign.projectId(), run));
+        var differentKey = new Key(project, UUID.randomUUID());
+        artifacts.capture(project, differentKey, snapshot);
+        var replaced = catchThrowable(() -> artifacts.pin(project, new Pin(run, workspace, differentKey)));
+        var path = root.resolve(project.toString()).resolve(key.id().toString());
+        Files.delete(path);
+        var lost = catchThrowable(() -> artifacts.verifyIfPinned(run));
+
+        // Assert
+        assertArtifactFailure(changedIdentity, Code.WORKSPACE_UNVERIFIED);
+        assertArtifactFailure(crossProject, Code.NOT_FOUND);
+        assertArtifactFailure(hidden, Code.NOT_FOUND);
+        assertArtifactFailure(replaced, Code.CONFLICT);
+        assertArtifactFailure(lost, Code.WORKSPACE_UNVERIFIED);
+        assertArtifactFailure(changedCheckout, Code.WORKSPACE_UNVERIFIED);
+        assertArtifactFailure(refusedOverwrite, Code.WORKSPACE_UNVERIFIED);
+        assertThat(unchangedEdit).isEqualTo("changed checkout");
+        assertThat(recoveredBytes).containsExactly(original);
+        assertThat(recovered).isEqualTo(snapshot);
+        assertThat(Base64.getDecoder().decode(recovered.files().get("src/payload.bin"))).containsExactly(original);
+        assertThat(metadata.key()).isEqualTo(pin.snapshot());
+        assertThat(count("run_workspace")).isEqualTo(1);
+    }
+
+    @Test
+    void cleanupWaitsForPublicationAndKeepsCommittedBytes(@TempDir Path root) throws Exception {
+        // Arrange
+        var artifacts = artifacts(root);
+        var project = session.projectId();
+        var key = new Key(project, UUID.randomUUID());
+        var bytes = "abc".getBytes(StandardCharsets.UTF_8);
+        var promotedBeforeCommit = new CountDownLatch(1);
+        var commit = new CountDownLatch(1);
+        boolean deleted;
+
+        // Act
+        try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+            var publisher = workers.submit(() -> transactions.executeWithoutResult(status -> {
+                artifacts.promote(project, key, abcDigest, bytes);
+                promotedBeforeCommit.countDown();
+                await(commit);
+            }));
+            try {
+                await(promotedBeforeCommit);
+                var collector = workers.submit(() -> artifacts.reap(key));
+                awaitBlockedDatabaseWriter();
+                commit.countDown();
+                publisher.get(10, TimeUnit.SECONDS);
+                deleted = collector.get(10, TimeUnit.SECONDS);
+            } finally {
+                commit.countDown();
+            }
+        }
+
+        // Assert
+        assertThat(deleted).isFalse();
+        assertThat(artifacts.read(project, key)).containsExactly(bytes);
+    }
+
+    @Test
+    void dispatchReleasesAdmissionWhenAWorkspaceCannotBeVerified() {
+        // Arrange
+        var run = sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64))).runId();
+        var claim = transactions.execute(status -> turns.claim(UUID.randomUUID())).orElseThrow();
+
+        // Act
+        transactions.executeWithoutResult(status -> turns.fail(claim, Failure.WORKSPACE_UNVERIFIED));
+        var paused = sessions.run(session.id(), run);
+
+        // Assert
+        assertThat(paused.status()).isEqualTo(RunStatus.PAUSED);
+        assertThat(sessions.events(session.id(), paused.checkpointSequence() - 1, 1).getFirst().payload())
+                .containsEntry("reason", "WORKSPACE_UNVERIFIED");
+        assertThat(jdbc.queryForObject("select run_id from dispatch_admission", UUID.class)).isNull();
+    }
+
+    private ArtifactService artifacts(Path root) {
+        return new ArtifactService(new JdbcArtifactCatalog(jdbc), new LocalArtifactBytes(root),
+                new JacksonSnapshotCodec(), new LocalWorkspaceFiles(root), new JdbcAgentTransactions(new JdbcTransactionManager(jdbc.getDataSource())));
+    }
+
+    private static void assertArtifactFailure(Throwable cause, Code code) {
+        assertThat(cause).isInstanceOfSatisfying(ArtifactState.Failure.class,
+                error -> assertThat(error.code()).isEqualTo(code));
     }
 
     @Test

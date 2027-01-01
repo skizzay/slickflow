@@ -9,6 +9,8 @@ slickflow:
   agent:
     api:
       enabled: false
+    artifacts:
+      directory: ${SLICKFLOW_AGENT_ARTIFACT_DIRECTORY:}
     dispatch:
       enabled: false
     models:

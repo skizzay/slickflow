@@ -39,7 +39,7 @@ public final class ApiErrors implements WebExceptionHandler {
                 case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;
                 case FORBIDDEN -> HttpStatus.FORBIDDEN;
                 case NOT_FOUND -> HttpStatus.NOT_FOUND;
-                case CONFLICT -> HttpStatus.CONFLICT;
+                case CONFLICT, WORKSPACE_UNVERIFIED -> HttpStatus.CONFLICT;
                 case MODEL_UNAVAILABLE, STORAGE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             };
             return write(exchange, status, api.code().name());

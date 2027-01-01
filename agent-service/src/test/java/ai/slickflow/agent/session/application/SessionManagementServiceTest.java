@@ -4,6 +4,7 @@ import ai.slickflow.agent.session.application.port.out.AgentStore;
 import ai.slickflow.agent.session.application.port.out.ModelPins;
 import ai.slickflow.agent.session.application.port.out.RunCommands;
 import ai.slickflow.agent.session.application.port.out.TransactionBoundary;
+import ai.slickflow.agent.session.application.port.out.WorkspaceReadiness;
 import ai.slickflow.agent.session.domain.AccessPolicy;
 import ai.slickflow.agent.session.domain.HistoryGap;
 import ai.slickflow.agent.session.domain.AgentState.Conflict;
@@ -66,6 +67,7 @@ class SessionManagementServiceTest {
     @Mock ModelPins models;
     @Mock RunCommands commands;
     @Mock Supplier<UUID> ids;
+    @Mock WorkspaceReadiness workspaces;
     @Spy InlineTransactions transactions = new InlineTransactions();
     @Spy AccessPolicy policy = new AccessPolicy(ISSUER, List.of(new Grant("human", Kind.USER,
             Set.of(Permission.SESSION_READ, Permission.SESSION_WRITE, Permission.PROFILE_READ), Map.of(PROJECT, Set.of(PROFILE, OTHER_PROFILE)))));

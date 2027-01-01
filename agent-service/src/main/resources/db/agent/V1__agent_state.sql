@@ -55,6 +55,20 @@ create unique index one_nonterminal_run_per_session on agent_run(session_id)
     where status not in ('SUCCEEDED', 'FAILED', 'CANCELLED');
 create index agent_run_status_order on agent_run(status, created_at, id);
 
+create table run_workspace (
+    run_id uuid primary key,
+    session_id uuid not null,
+    project_id uuid not null,
+    snapshot_id uuid not null,
+    repository text not null check (length(repository) between 1 and 512),
+    commit_id text not null check (commit_id ~ '^[a-f0-9]{40}([a-f0-9]{24})?$'),
+    branch text not null check (length(branch) between 1 and 512),
+    generation bigint not null check (generation > 0),
+    foreign key (session_id, run_id) references agent_run(session_id, id),
+    foreign key (project_id, session_id) references agent_session(project_id, id),
+    foreign key (project_id, snapshot_id) references artifact(project_id, id)
+);
+
 create table dispatch_admission (
     singleton boolean primary key default true check (singleton),
     run_id uuid references agent_run(id),

@@ -9,6 +9,7 @@ import ai.slickflow.agent.session.adapter.out.persistence.JdbcTurnStore;
 import ai.slickflow.agent.session.adapter.out.persistence.JdbcAgentTransactions;
 import ai.slickflow.agent.session.application.SessionManagementService;
 import ai.slickflow.agent.session.application.port.in.ManageSessions;
+import ai.slickflow.agent.session.application.port.out.WorkspaceReadiness;
 import java.time.Duration;
 import java.util.Collection;
 import java.util.UUID;
@@ -49,9 +50,9 @@ import reactor.netty.http.client.HttpClient;
 @EnableConfigurationProperties(AgentApiSettings.class)
 public class AgentApiConfiguration {
     @Bean
-    ManageSessions manageSessions(AgentApiSettings settings, JdbcTemplate jdbc, PlatformTransactionManager transactions, Models models) {
+    ManageSessions manageSessions(AgentApiSettings settings, JdbcTemplate jdbc, PlatformTransactionManager transactions, Models models, WorkspaceReadiness workspaces) {
         return new SessionManagementService(new JdbcAgentStore(jdbc), new JdbcAgentTransactions(transactions),
-                new ModelsModelPins(models), settings.policy(), UUID::randomUUID, new JdbcTurnStore(jdbc));
+                new ModelsModelPins(models), settings.policy(), UUID::randomUUID, new JdbcTurnStore(jdbc), workspaces);
     }
     @Bean ApiJson apiJson(AgentApiSettings settings) { return new ApiJson(settings.maxBodyBytes()); }
     @Bean WebFluxConfigurer agentApiCodecs(AgentApiSettings settings) {

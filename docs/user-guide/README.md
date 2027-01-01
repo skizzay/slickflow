@@ -2,6 +2,8 @@
 
 Instructions for people setting up and using SlickFlow belong here.
 
+- [Agent artifacts and workspace recovery](agent-artifacts.md) — #188 managed local storage, checked snapshot restore and orphan cleanup.
+
 - [Agent persistence foundation](agent-persistence.md) — isolated verification, independent agent schema and roles, atomic internal session storage and health-only startup (#182), plus artifact metadata (#188). See the separate API and dispatch guides for gated operation.
 
 - [Project-configured GitHub delivery](story-delivery.md) — reusable adapter arguments, SlickFlow's explicit repository/branch profile, advisory CI, frozen reviewed-source checks and human-approved reconciliation (#181).

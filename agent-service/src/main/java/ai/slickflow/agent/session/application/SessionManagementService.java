@@ -5,6 +5,7 @@ import ai.slickflow.agent.session.application.port.out.AgentStore;
 import ai.slickflow.agent.session.application.port.out.ModelPins;
 import ai.slickflow.agent.session.application.port.out.RunCommands;
 import ai.slickflow.agent.session.application.port.out.TransactionBoundary;
+import ai.slickflow.agent.session.application.port.out.WorkspaceReadiness;
 import ai.slickflow.agent.session.domain.AccessPolicy;
 import ai.slickflow.agent.session.domain.HistoryGap;
 import ai.slickflow.agent.session.domain.AgentState.Conflict;
@@ -45,6 +46,7 @@ public final class SessionManagementService implements ManageSessions {
     private final AccessPolicy policy;
     private final Supplier<UUID> ids;
     private final RunCommands commands;
+    private final WorkspaceReadiness workspaces;
 
     @Override public Created create(Caller caller, UUID projectId, String title, UUID key) {
         Grant grant = policy.authorize(caller, Permission.SESSION_WRITE);
@@ -147,7 +149,10 @@ public final class SessionManagementService implements ManageSessions {
                 caller.issuer(), caller.subject(), ApiDigests.control(request));
         var replay = execute(() -> commands.replayControl(command));
         if (replay.isPresent()) return replay.get();
-        if (request.action() == Action.RESUME) authorizeResume(grant, target, request);
+        if (request.action() == Action.RESUME) {
+            authorizeResume(grant, target, request);
+            workspaces.verify(request.runId());
+        }
         return execute(() -> commands.control(command));
     }
 

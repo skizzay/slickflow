@@ -7,6 +7,7 @@ import ai.slickflow.agent.session.adapter.out.persistence.JdbcTurnStore;
 import ai.slickflow.agent.session.adapter.out.persistence.JdbcAgentTransactions;
 import ai.slickflow.agent.session.application.TurnDispatcher;
 import ai.slickflow.agent.session.application.port.in.DispatchTurns;
+import ai.slickflow.agent.session.application.port.out.WorkspaceReadiness;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -22,9 +23,9 @@ import org.springframework.transaction.PlatformTransactionManager;
 public class TurnConfiguration {
     @Bean
     @DependsOn({"validateAgentDatabase", "importModelProfiles"})
-    DispatchTurns dispatchTurns(JdbcTemplate jdbc, PlatformTransactionManager transactions, Models models) {
+    DispatchTurns dispatchTurns(JdbcTemplate jdbc, PlatformTransactionManager transactions, Models models, WorkspaceReadiness workspaces) {
         return new TurnDispatcher(new JdbcTurnStore(jdbc), new JdbcAgentTransactions(transactions),
-                new ModelsTurnInference(models), UUID.randomUUID());
+                new ModelsTurnInference(models), UUID.randomUUID(), workspaces);
     }
 
     @Bean
