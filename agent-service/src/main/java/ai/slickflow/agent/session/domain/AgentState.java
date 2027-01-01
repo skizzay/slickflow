@@ -63,10 +63,12 @@ public final class AgentState {
     }
 
     public static final class Conflict extends RuntimeException {
-        public Conflict() { super("Agent state conflicts with the command"); }
+        public Conflict() { this(null); }
+        public Conflict(Throwable cause) { super("Agent state conflicts with the command", cause); }
     }
     public static final class Unavailable extends RuntimeException {
-        public Unavailable() { super("Agent storage is unavailable"); }
+        public Unavailable() { this(null); }
+        public Unavailable(Throwable cause) { super("Agent storage is unavailable", cause); }
     }
 
     private static void required(Object value) { if (value == null) throw invalid(); }

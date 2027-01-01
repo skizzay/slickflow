@@ -5,7 +5,10 @@ public final class ApiFailure extends RuntimeException {
     public enum Code { INVALID_REQUEST, FORBIDDEN, NOT_FOUND, CONFLICT, MODEL_UNAVAILABLE, STORAGE_UNAVAILABLE }
     private final Code code;
     public ApiFailure(Code code) {
-        super("Agent API operation failed: " + code.name());
+        this(code, null);
+    }
+    public ApiFailure(Code code, Throwable cause) {
+        super("Agent API operation failed: " + code.name(), cause);
         this.code = code;
     }
     public Code code() { return code; }

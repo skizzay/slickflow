@@ -195,6 +195,8 @@ compatibility, not tool or GitHub/deployment authority.
 
 ## Errors, limits and verification
 
+Wrapped failures retain their causes internally. HTTP and SSE responses expose only the documented error fields.
+
 When the API is enabled, errors contain a fixed `code` and server-generated
 `requestId`, without prompts,
 SQL, provider bodies or credential details. Responses use no-store caching.

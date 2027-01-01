@@ -54,7 +54,7 @@ public final class SessionManagementService implements ManageSessions {
             throw new ApiFailure(Code.INVALID_REQUEST);
         Session candidate;
         try { candidate = new Session(ids.get(), projectId, caller.issuer(), caller.subject(), title, "OPEN", 0, 1); }
-        catch (IllegalArgumentException failure) { throw new ApiFailure(Code.INVALID_REQUEST); }
+        catch (IllegalArgumentException failure) { throw new ApiFailure(Code.INVALID_REQUEST, failure); }
         String digest = ApiDigests.create(projectId, title);
         return execute(() -> store.createWithReceipt(candidate, key, digest));
     }
@@ -65,7 +65,7 @@ public final class SessionManagementService implements ManageSessions {
         return execute(() -> {
             SessionView view;
             try { view = store.view(sessionId); }
-            catch (Conflict failure) { throw new ApiFailure(Code.NOT_FOUND); }
+            catch (Conflict failure) { throw new ApiFailure(Code.NOT_FOUND, failure); }
             policy.requireOwned(caller, grant, view.session());
             return view;
         });
@@ -178,15 +178,15 @@ public final class SessionManagementService implements ManageSessions {
     private Session owned(Caller caller, Grant grant, UUID sessionId) {
         Session session;
         try { session = store.session(sessionId); }
-        catch (Conflict failure) { throw new ApiFailure(Code.NOT_FOUND); }
+        catch (Conflict failure) { throw new ApiFailure(Code.NOT_FOUND, failure); }
         policy.requireOwned(caller, grant, session);
         return session;
     }
     private <T> T execute(Supplier<T> operation) {
         try { return transactions.required(operation); }
-        catch (Conflict failure) { throw new ApiFailure(Code.CONFLICT); }
-        catch (Unavailable failure) { throw new ApiFailure(Code.STORAGE_UNAVAILABLE); }
-        catch (IllegalArgumentException failure) { throw new ApiFailure(Code.INVALID_REQUEST); }
+        catch (Conflict failure) { throw new ApiFailure(Code.CONFLICT, failure); }
+        catch (Unavailable failure) { throw new ApiFailure(Code.STORAGE_UNAVAILABLE, failure); }
+        catch (IllegalArgumentException failure) { throw new ApiFailure(Code.INVALID_REQUEST, failure); }
     }
     private static void required(Object value) { if (value == null) throw new ApiFailure(Code.INVALID_REQUEST); }
 }

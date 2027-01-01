@@ -19,9 +19,9 @@ public final class JdbcAgentTransactions implements TransactionBoundary {
         try {
             return template.execute(ignored -> action.get());
         } catch (DataIntegrityViolationException failure) {
-            throw new Conflict();
+            throw new Conflict(failure);
         } catch (DataAccessException | TransactionException failure) {
-            throw new Unavailable();
+            throw new Unavailable(failure);
         }
     }
 }

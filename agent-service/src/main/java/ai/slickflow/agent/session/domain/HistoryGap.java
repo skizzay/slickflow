@@ -9,7 +9,11 @@ public final class HistoryGap extends RuntimeException {
     private final long recoveryAfter;
 
     public HistoryGap(long recoveryAfter) {
-        super("Committed event history has a gap");
+        this(recoveryAfter, null);
+    }
+
+    public HistoryGap(long recoveryAfter, Throwable cause) {
+        super("Committed event history has a gap", cause);
         this.recoveryAfter = recoveryAfter;
     }
 }

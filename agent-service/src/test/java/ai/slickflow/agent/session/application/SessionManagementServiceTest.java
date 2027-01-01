@@ -213,7 +213,9 @@ class SessionManagementServiceTest {
     void readFailuresDistinguishStorageUnavailabilityFromHiddenMissingRuns() {
         // Arrange
         UUID runId = UUID.randomUUID();
-        when(store.view(SESSION)).thenThrow(new Unavailable());
+        var root = new IllegalStateException("synthetic storage failure");
+        var unavailable = new Unavailable(root);
+        when(store.view(SESSION)).thenThrow(unavailable);
         when(store.findRun(runId)).thenReturn(Optional.empty());
         // Act
         Throwable storage = catchThrowable(() -> service.session(CALLER, SESSION));
@@ -221,7 +223,7 @@ class SessionManagementServiceTest {
         // Assert
         assertThat(((ApiFailure) storage).code()).isEqualTo(Code.STORAGE_UNAVAILABLE);
         assertThat(((ApiFailure) missing).code()).isEqualTo(Code.NOT_FOUND);
-        assertThat(storage).hasNoCause();
+        assertThat(storage).hasCause(unavailable).hasRootCause(root);
         verifyNoInteractions(models, ids);
     }
 
