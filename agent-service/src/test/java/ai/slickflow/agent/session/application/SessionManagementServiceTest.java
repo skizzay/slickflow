@@ -5,7 +5,9 @@ import ai.slickflow.agent.session.application.port.out.ModelPins;
 import ai.slickflow.agent.session.application.port.out.RunCommands;
 import ai.slickflow.agent.session.application.port.out.TransactionBoundary;
 import ai.slickflow.agent.session.domain.AccessPolicy;
+import ai.slickflow.agent.session.domain.HistoryGap;
 import ai.slickflow.agent.session.domain.AgentState.Conflict;
+import ai.slickflow.agent.session.domain.AgentState.Event;
 import ai.slickflow.agent.session.domain.AgentState.Run;
 import ai.slickflow.agent.session.domain.AgentState.RunStatus;
 import ai.slickflow.agent.session.domain.RunControl.Accepted;
@@ -211,7 +213,9 @@ class SessionManagementServiceTest {
     void readFailuresDistinguishStorageUnavailabilityFromHiddenMissingRuns() {
         // Arrange
         UUID runId = UUID.randomUUID();
-        when(store.view(SESSION)).thenThrow(new Unavailable());
+        var root = new IllegalStateException("synthetic storage failure");
+        var unavailable = new Unavailable(root);
+        when(store.view(SESSION)).thenThrow(unavailable);
         when(store.findRun(runId)).thenReturn(Optional.empty());
         // Act
         Throwable storage = catchThrowable(() -> service.session(CALLER, SESSION));
@@ -219,7 +223,7 @@ class SessionManagementServiceTest {
         // Assert
         assertThat(((ApiFailure) storage).code()).isEqualTo(Code.STORAGE_UNAVAILABLE);
         assertThat(((ApiFailure) missing).code()).isEqualTo(Code.NOT_FOUND);
-        assertThat(storage).hasNoCause();
+        assertThat(storage).hasCause(unavailable).hasRootCause(root);
         verifyNoInteractions(models, ids);
     }
 
@@ -257,6 +261,86 @@ class SessionManagementServiceTest {
                     rejected -> assertThat(rejected.code()).isEqualTo(Code.MODEL_UNAVAILABLE));
             verify(commands, never()).control(any());
         }
+    }
+
+    @Test
+    void ownedHistoryReturnsCommittedSequenceAndRedactsInternalPayloads() {
+        // Arrange
+        var run = UUID.randomUUID();
+        var owner = new Session(SESSION, PROJECT, ISSUER, "human", "fixture", "OPEN", 4, 6);
+        when(store.session(SESSION)).thenReturn(owner);
+        when(store.events(SESSION, 0, 5)).thenReturn(List.of(
+                new Event(1, run, "USER_INPUT", Map.of("message", "fixture prompt")),
+                new Event(2, run, "ASSISTANT_OUTPUT", Map.of("content", "answer", "internal", "fixture hidden")),
+                new Event(3, run, "INTERNAL_CHECKPOINT", Map.of("raw", "fixture hidden")),
+                new Event(4, run, "RUN_PAUSED", Map.of("reason", "fixture hidden")),
+                new Event(5, run, "RUN_RESUMED", Map.of())));
+
+        // Act
+        var page = service.history(CALLER, SESSION, 0, 4);
+
+        // Assert
+        assertThat(page.nextAfter()).isEqualTo(4);
+        assertThat(page.hasMore()).isTrue();
+        assertThat(page.events()).containsExactly(
+                new Event(1, run, "USER_INPUT", Map.of("message", "fixture prompt")),
+                new Event(2, run, "ASSISTANT_OUTPUT", Map.of("content", "answer")),
+                new Event(3, run, "REDACTED", Map.of()), new Event(4, run, "RUN_PAUSED", Map.of()));
+    }
+
+    @Test
+    void historyRejectsForeignOwnershipBeforeReadingEvents() {
+        // Arrange
+        when(store.session(SESSION)).thenReturn(session(0, "different-owner"));
+
+        // Act
+        var failure = catchThrowable(() -> service.history(CALLER, SESSION, 0, 10));
+
+        // Assert
+        assertThat(failure).isInstanceOfSatisfying(ApiFailure.class,
+                rejected -> assertThat(rejected.code()).isEqualTo(Code.NOT_FOUND));
+        verify(store, never()).events(any(), eq(0L), eq(11));
+    }
+
+    @Test
+    void historyRejectsCursorsAheadOfTheSessionAndKeepsAnEmptyCursorStable() {
+        // Arrange
+        when(store.session(SESSION)).thenReturn(new Session(SESSION, PROJECT, ISSUER, "human",
+                "fixture", "OPEN", 1, 2));
+        when(store.events(SESSION, 1, 11)).thenReturn(List.of());
+
+        // Act
+        var empty = service.history(CALLER, SESSION, 1, 10);
+        var ahead = catchThrowable(() -> service.history(CALLER, SESSION, 2, 10));
+        var tooLarge = catchThrowable(() -> service.history(CALLER, SESSION, 0, 101));
+
+        // Assert
+        assertThat(empty.nextAfter()).isEqualTo(1);
+        assertThat(empty.hasMore()).isFalse();
+        assertThat(empty.events()).isEmpty();
+        assertThat(List.of(ahead, tooLarge)).allSatisfy(failure ->
+                assertThat(failure).isInstanceOfSatisfying(ApiFailure.class,
+                        rejected -> assertThat(rejected.code()).isEqualTo(Code.INVALID_REQUEST)));
+    }
+
+    @Test
+    void partialPageStopsBeforeAGapAndMissingTailReportsTheHighWaterCursor() {
+        // Arrange
+        when(store.session(SESSION)).thenReturn(new Session(SESSION, PROJECT, ISSUER, "human", "fixture", "OPEN", 3, 4));
+        var first = new Event(1, null, "USER_INPUT", Map.of());
+        when(store.events(SESSION, 0, 11)).thenReturn(List.of(first, new Event(3, null, "USER_INPUT", Map.of())));
+        when(store.events(SESSION, 1, 11)).thenReturn(List.of());
+
+        // Act
+        var prefix = service.history(CALLER, SESSION, 0, 10);
+        var gap = catchThrowable(() -> service.history(CALLER, SESSION, 1, 10));
+
+        // Assert
+        assertThat(prefix.events()).containsExactly(first);
+        assertThat(prefix.nextAfter()).isEqualTo(1);
+        assertThat(prefix.hasMore()).isTrue();
+        assertThat(gap).isInstanceOfSatisfying(HistoryGap.class,
+                missing -> assertThat(missing.recoveryAfter()).isEqualTo(3));
     }
 
     static class InlineTransactions implements TransactionBoundary {

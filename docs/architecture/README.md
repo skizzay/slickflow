@@ -44,3 +44,5 @@ execution and worker integration remain outside that acceptance.
 - [Agent model profiles and inference](../user-guide/agent-model-profiles.md) — trusted YAML, immutable revision/manifest matching, bounded provider requests and opt-in qualification evidence (#183); no live model selected.
 
 - [Authenticated agent API](../user-guide/agent-api.md) — OIDC/JWT settings, project/owner grants, atomic acceptance receipts, resource versions and off-event-loop persistence (#184); execution is dispatched asynchronously when enabled.
+
+- [Agent committed events](../user-guide/agent-api.md#committed-event-history-and-streaming) — #187 durable sequence pagination, SSE, and gap handling.

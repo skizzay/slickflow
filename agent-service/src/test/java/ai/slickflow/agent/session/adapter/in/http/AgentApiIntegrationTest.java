@@ -1,6 +1,9 @@
 package ai.slickflow.agent.session.adapter.in.http;
 
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -9,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** Real HTTP/JWT/PostgreSQL verification; synthetic model metadata never establishes live qualification. */
@@ -402,6 +406,89 @@ class AgentApiIntegrationTest extends AgentApiFixture {
         assertThat(ungranted.statusCode()).isEqualTo(403);
         assertThat(unavailable.statusCode()).isEqualTo(503);
         assertThat(count("session_event")).isEqualTo(2);
+    }
+
+    @Test
+    @Timeout(15)
+    void historyAndSseReplayCommittedEventsInOrderAndEnforceOwnership() throws Exception {
+        // Arrange
+        var sessionId = createdSession(ownerToken, project);
+        var submission = send("POST", "/sessions/" + sessionId + "/runs", ownerToken, runBody("fixture"), UUID.randomUUID(), "\"0\"");
+        var runId = tree(submission).path("runId").stringValue();
+        send("POST", "/runs/" + runId + "/pause", ownerToken, "{}", UUID.randomUUID(), "\"0\"");
+        var path = "/sessions/" + sessionId + "/events";
+
+        // Act
+        var first = send("GET", path + "?limit=1", ownerToken, null, null, null);
+        var resumed = send("GET", path + "?after=1", ownerToken, null, null, null);
+        var streamed = firstFrame(path + "/stream", "1");
+        var replay = firstFrame(path + "/stream", "1");
+        var denied = send("GET", path + "/stream?after=1", foreignToken, null, null, null);
+
+        // Assert
+        assertThat(first.statusCode()).isEqualTo(200);
+        assertThat(tree(first).path("nextAfter").longValue()).isEqualTo(1);
+        assertThat(tree(first).path("hasMore").booleanValue()).isTrue();
+        assertThat(tree(resumed).path("events").get(0).path("type").stringValue()).isEqualTo("RUN_PAUSED");
+        assertThat(streamed).contains("id:2", "event:RUN_PAUSED").isEqualTo(replay);
+        assertThat(denied.statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void aRetainedSuffixRequiresExplicitRecoveryCursorForHistoryAndSse() throws Exception {
+        // Arrange
+        var sessionId = createdSession(ownerToken, project);
+        admin.update("update agent.agent_session set next_event_sequence=2 where id=?", sessionId);
+        send("POST", "/sessions/" + sessionId + "/runs", ownerToken, runBody("fixture"), UUID.randomUUID(), "\"0\"");
+        var path = "/sessions/" + sessionId + "/events";
+
+        // Act
+        var history = send("GET", path, ownerToken, null, null, null);
+        var stream = send("GET", path + "/stream", ownerToken, null, null, null);
+        var suffix = send("GET", path + "?after=1", ownerToken, null, null, null);
+        var invalid = send("GET", path + "?after=3", ownerToken, null, null, null);
+
+        // Assert
+        for (var gone : List.of(history, stream)) {
+            assertThat(gone.statusCode()).isEqualTo(410);
+            assertThat(tree(gone).path("code").stringValue()).isEqualTo("HISTORY_GAP");
+            assertThat(tree(gone).path("recoveryAfter").longValue()).isEqualTo(1);
+        }
+        assertThat(tree(suffix).path("events").get(0).path("sequence").longValue()).isEqualTo(2);
+        assertThat(invalid.statusCode()).isEqualTo(400);
+    }
+
+    @Test
+    @Timeout(12)
+    void streamingRejectsAmbiguousCursorsAndClosesAnIdleConnectionAtTokenExpiry() throws Exception {
+        // Arrange
+        var sessionId = createdSession(ownerToken, project);
+        var path = "/sessions/" + sessionId + "/events/stream";
+        var ambiguous = HttpRequest.newBuilder(URI.create(base + "/api/agent/v1" + path + "?after=0"))
+                .header("Authorization", "Bearer " + ownerToken).header("Last-Event-ID", "0").GET().build();
+        var shortToken = token(key, ISSUER, AUDIENCE, "owner-a", SCOPES, Instant.now().plusSeconds(4));
+
+        // Act
+        var conflict = http.send(ambiguous, HttpResponse.BodyHandlers.ofString());
+        var idle = send("GET", path, shortToken, null, null, null);
+
+        // Assert
+        assertThat(conflict.statusCode()).isEqualTo(400);
+        assertThat(idle.statusCode()).isEqualTo(200);
+        assertThat(idle.body()).contains(":keepalive").doesNotContain("id:");
+    }
+
+    private List<String> firstFrame(String path, String after) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create(base + "/api/agent/v1" + path))
+                .header("Authorization", "Bearer " + ownerToken)
+                .header("Accept", "text/event-stream").header("Last-Event-ID", after).GET().build();
+        var response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
+        try (var browser = new BufferedReader(new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
+            assertThat(response.statusCode()).isEqualTo(200);
+            var lines = new ArrayList<String>();
+            for (String line; (line = browser.readLine()) != null && !line.isEmpty();) lines.add(line);
+            return lines;
+        }
     }
 
     private UUID queuedRun() throws Exception {

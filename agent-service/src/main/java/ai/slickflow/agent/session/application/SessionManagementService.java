@@ -6,7 +6,9 @@ import ai.slickflow.agent.session.application.port.out.ModelPins;
 import ai.slickflow.agent.session.application.port.out.RunCommands;
 import ai.slickflow.agent.session.application.port.out.TransactionBoundary;
 import ai.slickflow.agent.session.domain.AccessPolicy;
+import ai.slickflow.agent.session.domain.HistoryGap;
 import ai.slickflow.agent.session.domain.AgentState.Conflict;
+import ai.slickflow.agent.session.domain.AgentState.Event;
 import ai.slickflow.agent.session.domain.AgentState.Run;
 import ai.slickflow.agent.session.domain.AgentState.RunStatus;
 import ai.slickflow.agent.session.domain.RunControl.Accepted;
@@ -22,6 +24,7 @@ import ai.slickflow.agent.session.domain.ApiFailure.Code;
 import ai.slickflow.agent.session.domain.ApiState.Caller;
 import ai.slickflow.agent.session.domain.ApiState.Created;
 import ai.slickflow.agent.session.domain.ApiState.Grant;
+import ai.slickflow.agent.session.domain.ApiState.HistoryPage;
 import ai.slickflow.agent.session.domain.ApiState.Permission;
 import ai.slickflow.agent.session.domain.ApiState.PublicProfile;
 import ai.slickflow.agent.session.domain.ApiState.SessionView;
@@ -51,7 +54,7 @@ public final class SessionManagementService implements ManageSessions {
             throw new ApiFailure(Code.INVALID_REQUEST);
         Session candidate;
         try { candidate = new Session(ids.get(), projectId, caller.issuer(), caller.subject(), title, "OPEN", 0, 1); }
-        catch (IllegalArgumentException failure) { throw new ApiFailure(Code.INVALID_REQUEST); }
+        catch (IllegalArgumentException failure) { throw new ApiFailure(Code.INVALID_REQUEST, failure); }
         String digest = ApiDigests.create(projectId, title);
         return execute(() -> store.createWithReceipt(candidate, key, digest));
     }
@@ -62,10 +65,47 @@ public final class SessionManagementService implements ManageSessions {
         return execute(() -> {
             SessionView view;
             try { view = store.view(sessionId); }
-            catch (Conflict failure) { throw new ApiFailure(Code.NOT_FOUND); }
+            catch (Conflict failure) { throw new ApiFailure(Code.NOT_FOUND, failure); }
             policy.requireOwned(caller, grant, view.session());
             return view;
         });
+    }
+
+    @Override public HistoryPage history(Caller caller, UUID sessionId, long after, int limit) {
+        Grant grant = policy.authorize(caller, Permission.SESSION_READ);
+        required(sessionId);
+        if (after < 0 || limit < 1 || limit > 100) throw new ApiFailure(Code.INVALID_REQUEST);
+        return execute(() -> {
+            var session = owned(caller, grant, sessionId);
+            if (after >= session.nextEventSequence()) throw new ApiFailure(Code.INVALID_REQUEST);
+            var rows = store.events(sessionId, after, limit + 1);
+            if (rows.isEmpty() && after < session.nextEventSequence() - 1)
+                throw new HistoryGap(session.nextEventSequence() - 1);
+            var events = new ArrayList<Event>();
+            long cursor = after;
+            for (Event row : rows) {
+                if (events.size() == limit) break;
+                if (row.sequence() != cursor + 1) {
+                    if (events.isEmpty()) throw new HistoryGap(row.sequence() - 1);
+                    break;
+                }
+                events.add(publicEvent(row));
+                cursor = row.sequence();
+            }
+            return new HistoryPage(events, cursor, rows.size() > events.size() || cursor < session.nextEventSequence() - 1);
+        });
+    }
+
+    private static Event publicEvent(Event event) {
+        return switch (event.type()) {
+            case "USER_INPUT" -> event;
+            case "ASSISTANT_OUTPUT" -> new Event(event.sequence(), event.runId(), event.type(),
+                    Map.of("content", event.payload().getOrDefault("content", "")));
+            case "RUN_PAUSED", "RUN_RESUMED", "RUN_PAUSE_REQUESTED", "RUN_CANCEL_REQUESTED",
+                 "RUN_CANCELLED", "RUN_FAILED", "RUN_RECONCILING" ->
+                    new Event(event.sequence(), event.runId(), event.type(), Map.of());
+            default -> new Event(event.sequence(), event.runId(), "REDACTED", Map.of());
+        };
     }
 
     @Override public Submitted submit(Caller caller, UUID sessionId, UUID profileId, Map<String, String> input,
@@ -138,15 +178,15 @@ public final class SessionManagementService implements ManageSessions {
     private Session owned(Caller caller, Grant grant, UUID sessionId) {
         Session session;
         try { session = store.session(sessionId); }
-        catch (Conflict failure) { throw new ApiFailure(Code.NOT_FOUND); }
+        catch (Conflict failure) { throw new ApiFailure(Code.NOT_FOUND, failure); }
         policy.requireOwned(caller, grant, session);
         return session;
     }
     private <T> T execute(Supplier<T> operation) {
         try { return transactions.required(operation); }
-        catch (Conflict failure) { throw new ApiFailure(Code.CONFLICT); }
-        catch (Unavailable failure) { throw new ApiFailure(Code.STORAGE_UNAVAILABLE); }
-        catch (IllegalArgumentException failure) { throw new ApiFailure(Code.INVALID_REQUEST); }
+        catch (Conflict failure) { throw new ApiFailure(Code.CONFLICT, failure); }
+        catch (Unavailable failure) { throw new ApiFailure(Code.STORAGE_UNAVAILABLE, failure); }
+        catch (IllegalArgumentException failure) { throw new ApiFailure(Code.INVALID_REQUEST, failure); }
     }
     private static void required(Object value) { if (value == null) throw new ApiFailure(Code.INVALID_REQUEST); }
 }

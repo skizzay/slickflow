@@ -6,18 +6,12 @@ import ai.slickflow.agent.session.domain.RunControl.Action;
 import ai.slickflow.agent.session.domain.RunControl.Request;
 import ai.slickflow.agent.session.domain.ApiFailure;
 import ai.slickflow.agent.session.domain.ApiFailure.Code;
-import ai.slickflow.agent.session.domain.ApiState.Caller;
 import ai.slickflow.agent.session.domain.ApiState.PublicProfile;
-import ai.slickflow.agent.session.domain.ApiState.Permission;
 import ai.slickflow.agent.session.domain.ApiState.SessionView;
 import java.net.URI;
 import java.util.List;
 import java.util.Locale;
-import java.util.Arrays;
-import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.Callable;
-import java.util.stream.Collectors;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.http.CacheControl;
@@ -26,7 +20,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -37,7 +30,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Mono;
-import reactor.core.scheduler.Schedulers;
+
+import static ai.slickflow.agent.session.adapter.in.http.AgentHttpRequests.blocking;
+import static ai.slickflow.agent.session.adapter.in.http.AgentHttpRequests.caller;
 
 @RestController
 @RequestMapping(path = "/api/agent/v1", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -111,15 +106,6 @@ public final class AgentApiController {
                 .body(new ProfilesBody(sessions.profiles(caller(authentication), ApiJson.uuid(projectId)))));
     }
 
-    private static Caller caller(Authentication authentication) {
-        if (!(authentication instanceof JwtAuthenticationToken token) || token.getToken().getIssuer() == null)
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
-        Set<String> scopes = token.getAuthorities().stream().map(authority -> authority.getAuthority())
-                .filter(authority -> authority.startsWith("SCOPE_")).map(authority -> authority.substring(6))
-                .filter(scope -> Arrays.stream(Permission.values()).anyMatch(permission -> permission.scope().equals(scope)))
-                .collect(Collectors.toUnmodifiableSet());
-        return new Caller(token.getToken().getIssuer().toString(), token.getToken().getSubject(), scopes);
-    }
     private static UUID key(HttpHeaders headers) { return ApiJson.uuid(single(headers, "Idempotency-Key", false)); }
     private static long expected(HttpHeaders headers) {
         String value = single(headers, "If-Match", true).trim();
@@ -139,10 +125,6 @@ public final class AgentApiController {
     private static Mono<byte[]> requiredBody(Mono<byte[]> body) {
         return body.switchIfEmpty(Mono.error(new ApiFailure(Code.INVALID_REQUEST)));
     }
-    private static <T> Mono<T> blocking(Callable<T> operation) {
-        return Mono.fromCallable(operation).subscribeOn(Schedulers.boundedElastic());
-    }
-
     public record CreatedBody(UUID id, long version) { }
     public record SubmittedBody(UUID runId, UUID sessionId, long inputEventSequence, long version) { }
     public record ControlBody(UUID runId, String status, long version) { }

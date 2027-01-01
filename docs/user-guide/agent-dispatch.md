@@ -47,8 +47,7 @@ an `ASSISTANT_OUTPUT` checkpoint. It stores up to 16,384 UTF-16 units and the
 reported token counts, commits the step and the outbox entry, and releases
 admission in the same transaction. No row lock is held during inference.
 Unfenced checkpoint writes cannot update an admitted run. The current public API
-exposes status and checkpoint sequence. Reading assistant content remotely is
-part of the later events API.
+exposes status and checkpoint sequence. The [events API](agent-api.md#committed-event-history-and-streaming) exposes committed assistant text.
 
 ## Failure and restart behavior
 
