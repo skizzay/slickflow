@@ -6,6 +6,7 @@ import ai.slickflow.agent.session.application.port.out.ModelPins;
 import ai.slickflow.agent.session.application.port.out.RunCommands;
 import ai.slickflow.agent.session.application.port.out.TransactionBoundary;
 import ai.slickflow.agent.session.domain.AccessPolicy;
+import ai.slickflow.agent.session.domain.HistoryGap;
 import ai.slickflow.agent.session.domain.AgentState.Conflict;
 import ai.slickflow.agent.session.domain.AgentState.Event;
 import ai.slickflow.agent.session.domain.AgentState.Run;
@@ -78,8 +79,20 @@ public final class SessionManagementService implements ManageSessions {
             var session = owned(caller, grant, sessionId);
             if (after >= session.nextEventSequence()) throw new ApiFailure(Code.INVALID_REQUEST);
             var rows = store.events(sessionId, after, limit + 1);
-            var events = rows.stream().limit(limit).map(SessionManagementService::publicEvent).toList();
-            return new HistoryPage(events, events.isEmpty() ? after : events.getLast().sequence(), rows.size() > limit);
+            if (rows.isEmpty() && after < session.nextEventSequence() - 1)
+                throw new HistoryGap(session.nextEventSequence() - 1);
+            var events = new ArrayList<Event>();
+            long cursor = after;
+            for (Event row : rows) {
+                if (events.size() == limit) break;
+                if (row.sequence() != cursor + 1) {
+                    if (events.isEmpty()) throw new HistoryGap(row.sequence() - 1);
+                    break;
+                }
+                events.add(publicEvent(row));
+                cursor = row.sequence();
+            }
+            return new HistoryPage(events, cursor, rows.size() > events.size() || cursor < session.nextEventSequence() - 1);
         });
     }
 

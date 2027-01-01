@@ -31,3 +31,5 @@ Planned topics: installation, connecting a repository, approving work, following
 - [Authenticated agent API](agent-api.md) — disabled-by-default JWT session/create/read/queued-run routes, static project/profile grants, durable replay and resource versions (#184), plus guarded pause, resume and cancel (#186).
 
 - [Bounded agent turn dispatch](agent-dispatch.md) — shared PostgreSQL admission, lease fencing, opt-in llama.cpp text turns and uncertain outcome behavior (#185).
+
+- [Agent event history and streaming](agent-api.md#committed-event-history-and-streaming) — #187 pagination, reconnect cursors, and retention-gap recovery.

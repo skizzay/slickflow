@@ -5,6 +5,7 @@ import ai.slickflow.agent.session.application.port.out.ModelPins;
 import ai.slickflow.agent.session.application.port.out.RunCommands;
 import ai.slickflow.agent.session.application.port.out.TransactionBoundary;
 import ai.slickflow.agent.session.domain.AccessPolicy;
+import ai.slickflow.agent.session.domain.HistoryGap;
 import ai.slickflow.agent.session.domain.AgentState.Conflict;
 import ai.slickflow.agent.session.domain.AgentState.Event;
 import ai.slickflow.agent.session.domain.AgentState.Run;
@@ -318,6 +319,26 @@ class SessionManagementServiceTest {
         assertThat(List.of(ahead, tooLarge)).allSatisfy(failure ->
                 assertThat(failure).isInstanceOfSatisfying(ApiFailure.class,
                         rejected -> assertThat(rejected.code()).isEqualTo(Code.INVALID_REQUEST)));
+    }
+
+    @Test
+    void partialPageStopsBeforeAGapAndMissingTailReportsTheHighWaterCursor() {
+        // Arrange
+        when(store.session(SESSION)).thenReturn(new Session(SESSION, PROJECT, ISSUER, "human", "fixture", "OPEN", 3, 4));
+        var first = new Event(1, null, "USER_INPUT", Map.of());
+        when(store.events(SESSION, 0, 11)).thenReturn(List.of(first, new Event(3, null, "USER_INPUT", Map.of())));
+        when(store.events(SESSION, 1, 11)).thenReturn(List.of());
+
+        // Act
+        var prefix = service.history(CALLER, SESSION, 0, 10);
+        var gap = catchThrowable(() -> service.history(CALLER, SESSION, 1, 10));
+
+        // Assert
+        assertThat(prefix.events()).containsExactly(first);
+        assertThat(prefix.nextAfter()).isEqualTo(1);
+        assertThat(prefix.hasMore()).isTrue();
+        assertThat(gap).isInstanceOfSatisfying(HistoryGap.class,
+                missing -> assertThat(missing.recoveryAfter()).isEqualTo(3));
     }
 
     static class InlineTransactions implements TransactionBoundary {

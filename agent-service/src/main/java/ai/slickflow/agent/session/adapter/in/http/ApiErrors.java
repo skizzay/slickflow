@@ -1,6 +1,7 @@
 package ai.slickflow.agent.session.adapter.in.http;
 
 import ai.slickflow.agent.session.domain.ApiFailure;
+import ai.slickflow.agent.session.domain.HistoryGap;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.annotation.Order;
@@ -21,6 +22,7 @@ import tools.jackson.databind.json.JsonMapper;
 public final class ApiErrors implements WebExceptionHandler {
     private static final JsonMapper JSON = new JsonMapper();
     public record Body(String code, UUID requestId) { }
+    public record GapBody(String code, UUID requestId, long recoveryAfter) { }
     @Override public Mono<Void> handle(ServerWebExchange exchange, Throwable failure) {
         String path = exchange.getRequest().getPath().value();
         if (!(path.equals("/api/agent/v1") || path.startsWith("/api/agent/v1/")) || exchange.getResponse().isCommitted())
@@ -30,6 +32,8 @@ public final class ApiErrors implements WebExceptionHandler {
             if (cause instanceof DataBufferLimitException) return write(exchange, HttpStatus.PAYLOAD_TOO_LARGE, "PAYLOAD_TOO_LARGE");
             if (cause == cause.getCause()) break;
         }
+        if (failure instanceof HistoryGap gap)
+            return writeBody(exchange, HttpStatus.GONE, new GapBody("HISTORY_GAP", UUID.randomUUID(), gap.recoveryAfter()));
         if (failure instanceof ApiFailure api) {
             var status = switch (api.code()) {
                 case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;
@@ -57,12 +61,15 @@ public final class ApiErrors implements WebExceptionHandler {
         return write(exchange, HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR");
     }
     public static Mono<Void> write(ServerWebExchange exchange, HttpStatus status, String code) {
+        return writeBody(exchange, status, new Body(code, UUID.randomUUID()));
+    }
+    private static Mono<Void> writeBody(ServerWebExchange exchange, HttpStatus status, Object body) {
         var response = exchange.getResponse();
         response.setStatusCode(status);
         response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
         response.getHeaders().setCacheControl("no-store");
         if (status == HttpStatus.UNAUTHORIZED) response.getHeaders().set("WWW-Authenticate", "Bearer");
-        byte[] bytes = JSON.writeValueAsBytes(new Body(code, UUID.randomUUID()));
+        byte[] bytes = JSON.writeValueAsBytes(body);
         return response.writeWith(Mono.just(response.bufferFactory().wrap(bytes)));
     }
 }

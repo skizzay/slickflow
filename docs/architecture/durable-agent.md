@@ -274,14 +274,15 @@ endpoints private behind the service's trusted network/authentication boundary.
 | POST `/runs/{id}/pause` | Request a safe pause | Implemented #186 |
 | POST `/runs/{id}/resume` | Resume eligible paused work under current authority | Implemented #186 |
 | POST `/runs/{id}/cancel` | Request cancellation and verified cleanup | Implemented #186 |
-| GET `/sessions/{id}/events` | Paginated committed history or authenticated SSE | Proposed #187 |
+| GET `/sessions/{id}/events` | Paginated committed history | Implemented #187 |
+| GET `/sessions/{id}/events/stream` | Authenticated SSE with committed sequence IDs | Implemented #187 |
 | GET `/model-profiles` | List caller-authorized profiles without secrets | Implemented #184 |
 
 Mutations require an idempotency key; state-sensitive commands also require the
 expected resource version. Same key/content returns the stored receipt; different
 content conflicts. Run submission returns 202; session creation returns 201, both with a Location
 and initial version. Run submission requires the session If-Match precondition.
-Request sizes are bounded; event pagination and rate quotas remain proposed.
+Request sizes and event pages are bounded. Rate quotas remain proposed.
 Map malformed input to 400, unauthenticated to 401, unauthorized to 403 or
 non-disclosing 404, state/replay conflicts to 409, oversize to 413, throttling to
 429 (proposed quotas), missing version preconditions to 428, and temporary service failure to 503. Errors expose a stable code and request
@@ -291,8 +292,9 @@ The internal history use case checks the session read grant and ownership before
 reading an ordered page. It uses an exclusive session sequence cursor, caps a
 page at 100 events and uses one lookahead row. It exposes user input and
 assistant text and removes internal payloads from progress events. Unrecognized
-events preserve their sequence as redacted entries. HTTP pagination, SSE, and
-retention-gap handling remain proposed.
+events preserve their sequence as redacted entries. The WebFlux adapter uses
+the same use case for JSON and SSE, off the event-loop threads. See the
+[consumer event contract](../user-guide/agent-api.md#committed-event-history-and-streaming).
 
 SSE event IDs are committed session sequence numbers; reconnect supports
 `Last-Event-ID` and repeats authorization. Retention gaps return an explicit

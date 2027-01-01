@@ -111,7 +111,7 @@ public final class AgentApiController {
                 .body(new ProfilesBody(sessions.profiles(caller(authentication), ApiJson.uuid(projectId)))));
     }
 
-    private static Caller caller(Authentication authentication) {
+    static Caller caller(Authentication authentication) {
         if (!(authentication instanceof JwtAuthenticationToken token) || token.getToken().getIssuer() == null)
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         Set<String> scopes = token.getAuthorities().stream().map(authority -> authority.getAuthority())
@@ -139,7 +139,7 @@ public final class AgentApiController {
     private static Mono<byte[]> requiredBody(Mono<byte[]> body) {
         return body.switchIfEmpty(Mono.error(new ApiFailure(Code.INVALID_REQUEST)));
     }
-    private static <T> Mono<T> blocking(Callable<T> operation) {
+    static <T> Mono<T> blocking(Callable<T> operation) {
         return Mono.fromCallable(operation).subscribeOn(Schedulers.boundedElastic());
     }
 

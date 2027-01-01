@@ -46,8 +46,7 @@ claims it asynchronously and updates the run after inference. Run controls use
 the run ETag, rather than the session ETag. They require the session write grant
 and ownership. A control receipt preserves the original accepted version and
 status on exact replay. Read the run again to observe settlement. A conflicting
-key, stale version, or invalid transition returns 409. Events/SSE and archive
-routes are later stories.
+key, stale version, or invalid transition returns 409. Archive routes are a later story.
 
 A session view's version and active-run pointer come from one PostgreSQL snapshot.
 One nonterminal run per session blocks a new turn, including paused or approval
@@ -60,6 +59,31 @@ during reconciliation records the intent and preserves the slot while the remote
 outcome is uncertain. An authorized resume queues the same paused run from its
 committed state. Resume rechecks the current profile grant and qualification,
 including for an explicit model change. See [dispatch and recovery](agent-dispatch.md#failure-and-restart-behavior).
+
+## Committed event history and streaming
+
+| Route | Cursor and response |
+|---|---|
+| GET `/sessions/{id}/events` | Exclusive `after` sequence (default 0), `limit` from 1 to 100 (default 50). Returns `events`, `nextAfter`, and `hasMore`. |
+| GET `/sessions/{id}/events/stream` | SSE with committed sequence IDs. Use the initial `after` query or `Last-Event-ID` on reconnect. Supply only one. |
+
+Both routes require the session read grant and ownership. The stream rechecks
+authorization on every page and closes when the bearer token expires. It reads
+at most 16 events per fetch and waits for downstream demand to drain a page.
+An idle connection polls at one-second intervals and sends unnumbered keepalive
+comments. Disconnecting leaves the run active.
+
+Clients should persist the highest processed sequence per session and ignore
+duplicate sequences on replay. Unknown internal events preserve their position
+as `REDACTED` entries. Assistant output includes committed text only. Progress
+events carry no internal payload.
+
+When the next sequence is missing, HTTP returns 410 with `HISTORY_GAP` and a
+`recoveryAfter` cursor. A gap detected after streaming starts sends an
+unnumbered `history-gap` event with the same code and cursor, then closes. A
+client can read the current session snapshot and explicitly accept the supplied
+cursor before resuming history. Missing events cannot be reconstructed from
+that snapshot. No automatic retention deletion is configured.
 
 ## Authentication and application authority
 
