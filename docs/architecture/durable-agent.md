@@ -115,7 +115,7 @@ constraints must be made executable with the implementing migration and tests.
 | `step` | ID, run ID, ordinal, attempt, inference/tool kind, status, exact input manifest reference, result reference, timestamps |
 | `tool_call` | ID, step ID, tool name/version, validated argument reference, stable operation key, execution reference, status, result/evidence reference |
 | `context_snapshot` | ID, session ID, covered event sequence, summary artifact reference, source manifest, summarizer profile revision |
-| `artifact` | ID, project ID, storage key, digest, media type, size, retention class |
+| `artifact` | Project ID and opaque artifact UUID, SHA-256 digest, byte size and creation time. The runtime can insert and read metadata. |
 | `command_receipt` | Caller issuer/subject, operation, idempotency key, request digest, resulting resource IDs, durable response status/reference |
 | `outbox` | ID, aggregate ID, event type, bounded payload/reference, delivery status, retry metadata |
 
@@ -199,7 +199,7 @@ profile fingerprint, step/token limits and deadline before calling the provider.
 The JDBC dispatch adapter owns lease and fence enforcement. It uses the session
 adapter's locks and checkpoint writer so both paths apply the same event sequence
 and outbox rules.
-Tool-policy pins, artifacts, context snapshots and tool calls are proposed.
+Artifact metadata is persisted. Tool-policy pins, artifact storage, context snapshots and tool calls are proposed.
 See the [dispatch guide](../user-guide/agent-dispatch.md) for configuration and bounds.
 See the [isolated verification and operating limits](../user-guide/agent-persistence.md).
 

@@ -12,6 +12,15 @@ create table agent_session (
     unique (project_id, id)
 );
 
+create table artifact (
+    project_id uuid not null,
+    id uuid not null,
+    sha256 text not null check (sha256 ~ '^[a-f0-9]{64}$'),
+    size_bytes bigint not null check (size_bytes >= 0),
+    created_at timestamptz not null default current_timestamp,
+    primary key (project_id, id)
+);
+
 create table model_profile_revision (
     id uuid primary key,
     profile_key text not null check (length(profile_key) between 1 and 128),
