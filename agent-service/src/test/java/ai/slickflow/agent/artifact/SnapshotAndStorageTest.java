@@ -10,6 +10,7 @@ import ai.slickflow.agent.artifact.domain.ArtifactState.Key;
 import ai.slickflow.agent.artifact.domain.ArtifactState.Pin;
 import ai.slickflow.agent.artifact.domain.ArtifactState.Snapshot;
 import ai.slickflow.agent.artifact.domain.ArtifactState.Workspace;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -116,6 +117,52 @@ class SnapshotAndStorageTest {
         assertFailure(changed, Code.WORKSPACE_UNVERIFIED);
         assertFailure(redirected, Code.WORKSPACE_UNVERIFIED);
         assertThat(Files.readAllBytes(outside.resolve("src/f"))).containsExactly((byte) 0);
+    }
+
+    @Test
+    void obstructedStagingCannotPublishOrDeleteUnexpectedContents(@TempDir Path root) throws Exception {
+        // Arrange
+        var project = UUID.randomUUID();
+        var key = new Key(project, UUID.randomUUID());
+        var directory = Files.createDirectory(root.resolve(project.toString()));
+        var staging = Files.createDirectory(directory.resolve(key.id() + ".part"));
+        var sentinel = Files.writeString(staging.resolve("fixture"), "retain");
+        var storage = new LocalArtifactBytes(root);
+        var absent = new Key(project, UUID.randomUUID());
+
+        // Act
+        var promotion = catchThrowable(() -> storage.promote(key, new byte[0]));
+        var cleanup = catchThrowable(() -> storage.reap(key));
+        var absentCleanup = storage.reap(absent);
+
+        // Assert
+        assertFailure(promotion, Code.STORAGE_UNAVAILABLE);
+        assertFailure(cleanup, Code.STORAGE_UNAVAILABLE);
+        assertThat(promotion).hasCauseInstanceOf(IOException.class);
+        assertThat(cleanup).hasCauseInstanceOf(IOException.class);
+        assertThat(absentCleanup).isFalse();
+        assertThat(Files.exists(directory.resolve(key.id().toString()))).isFalse();
+        assertThat(Files.readString(sentinel)).isEqualTo("retain");
+    }
+
+    @Test
+    void failedWorkspaceMaterializationRemovesStagingAndPreservesItsCause(@TempDir Path root) throws Exception {
+        // Arrange
+        var project = UUID.randomUUID();
+        var pin = new Pin(UUID.randomUUID(), workspace(), new Key(project, UUID.randomUUID()));
+        var parent = root.resolve("workspaces").resolve(project.toString());
+        var snapshot = new Snapshot(workspace(), Map.of("x".repeat(300), "AA=="));
+
+        // Act
+        var failure = catchThrowable(() -> new LocalWorkspaceFiles(root).restore(pin, snapshot));
+
+        // Assert
+        assertFailure(failure, Code.WORKSPACE_UNVERIFIED);
+        assertThat(failure).hasCauseInstanceOf(IOException.class);
+        assertThat(snapshot.toString()).doesNotContain("AA==");
+        try (var entries = Files.list(parent)) {
+            assertThat(entries).isEmpty();
+        }
     }
 
     private static Workspace workspace() { return new Workspace("demo/repo", "a".repeat(40), "main", 1); }
