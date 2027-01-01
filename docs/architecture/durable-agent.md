@@ -427,7 +427,7 @@ stateDiagram-v2
     PAUSED --> CANCELLED: cancel accepted / no inference or cleanup outstanding
     WAITING_APPROVAL --> CANCELLING: cancel accepted / verify required cleanup
     CANCELLING --> CANCELLED: stop and cleanup verified / cancellation committed
-    RUNNING --> PAUSED: lease expired before inference intent / RUN_PAUSED
+    RUNNING --> PAUSED: pre-inference lease expiry or unverified workspace / RUN_PAUSED
     CANCELLING --> CANCELLED: lease expired before inference intent / RUN_CANCELLED
     RUNNING --> RECONCILING: lease expired after intent or inference uncertain / RUN_RECONCILING
     PAUSING --> RECONCILING: interrupted pause or uncertain in-flight outcome
