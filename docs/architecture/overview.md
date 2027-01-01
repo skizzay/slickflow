@@ -59,17 +59,19 @@ Codex unattended authentication/billing, Copilot review event behavior, branch p
 See [control-plane persistence](control-plane-persistence.md) for
 implemented schema ownership, migration modes, version pins and remaining boundaries.
 
-## Durable agent proposal
+## Durable agent
 
-[The durable agent architecture](durable-agent.md) proposes a remotely accessible
+[The durable agent architecture](durable-agent.md) describes a remotely accessible
 llama.cpp-backed agent with its own schema in the existing PostgreSQL database.
 Epic [#178](https://github.com/skizzay/slickflow/issues/178) has owner-authorized
 child stories; the [implementation plan](../requirements/agent-implementation-plan.md)
 records dependencies and branch/merge gates. The agent owns its bounded conversation/tool loop;
 Flowable retains workflow sequencing and existing approval/worker safeguards.
-The separate `agent-service` module implements only the #182 durable-storage and
-health foundation, plus #183's disabled-by-default model registry and bounded
-inference port and #184's disabled-by-default authenticated session/submission
-API. Live identity/model qualification and remote hosting remain gated; run
-execution is still proposed.
-See the [foundation guide](../user-guide/agent-persistence.md). No deployment is authorized.
+The independent `agent-service` module provides PostgreSQL session storage
+(#182), a model registry and inference adapter (#183), authenticated intake
+(#184), opt-in text turn dispatch (#185), and guarded run controls (#186).
+Clients can page or stream committed events (#187). Live identity, model
+qualification, and hosting remain gated. Tool execution and recovery of
+ambiguous provider outcomes are proposed.
+See the [foundation guide](../user-guide/agent-persistence.md) and
+[event API guide](../user-guide/agent-api.md#committed-event-history-and-streaming).

@@ -5,7 +5,10 @@ import ai.slickflow.agent.session.domain.ApiFailure;
 import ai.slickflow.agent.session.domain.ApiFailure.Code;
 import ai.slickflow.agent.session.domain.ApiState.HistoryPage;
 import ai.slickflow.agent.session.domain.HistoryGap;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -17,6 +20,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.reactivestreams.Subscription;
 import org.springframework.http.codec.ServerSentEvent;
 import reactor.core.publisher.BaseSubscriber;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -26,6 +30,7 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class AgentHistoryControllerTest {
     @Mock LongFunction<Mono<HistoryPage>> load;
+    @Mock Clock clock;
 
     @Test
     void aSlowSubscriberDoesNotFetchTheNextPageWhileTheCurrentPageIsUndrained() {
@@ -75,6 +80,37 @@ class AgentHistoryControllerTest {
             assertThat(frame.comment()).isEqualTo("keepalive");
             assertThat(frame.id()).isNull();
         });
+    }
+
+    @Test
+    void tokenExpiryStopsDeliveryOfAnAlreadyFetchedPage() {
+        // Arrange
+        var start = Instant.EPOCH;
+        var expires = start.plusSeconds(30);
+        when(clock.instant()).thenReturn(start, start, expires);
+        var page = Flux.just(event(1), event(2));
+
+        // Act
+        var delivered = AgentHistoryController.withinTokenLifetime(page, expires, clock)
+                .collectList().block(Duration.ofSeconds(3));
+
+        // Assert
+        assertThat(delivered).extracting(Event::sequence).containsExactly(1L);
+    }
+
+    @Test
+    void expiredTokenDoesNotSubscribeToThePreparedResponseBody() {
+        // Arrange
+        var expires = Instant.EPOCH;
+        var ended = Clock.fixed(expires, ZoneOffset.UTC);
+        var body = Flux.<Event>error(new AssertionError("Expired response must not be subscribed"));
+
+        // Act
+        var delivered = AgentHistoryController.withinTokenLifetime(body, expires, ended)
+                .collectList().block(Duration.ofSeconds(3));
+
+        // Assert
+        assertThat(delivered).isEmpty();
     }
 
     private static Event event(long sequence) { return new Event(sequence, null, "USER_INPUT", Map.of()); }

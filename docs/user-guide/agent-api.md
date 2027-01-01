@@ -68,7 +68,8 @@ including for an explicit model change. See [dispatch and recovery](agent-dispat
 | GET `/sessions/{id}/events/stream` | SSE with committed sequence IDs. Use the initial `after` query or `Last-Event-ID` on reconnect. Supply only one. |
 
 Both routes require the session read grant and ownership. The stream rechecks
-authorization on every page and closes when the bearer token expires. It reads
+authorization on every page and stops sending frames when the bearer token expires,
+including frames already fetched into the current page. It reads
 at most 16 events per fetch and waits for downstream demand to drain a page.
 An idle connection polls at one-second intervals and sends unnumbered keepalive
 comments. Disconnecting leaves the run active.
