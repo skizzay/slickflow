@@ -23,8 +23,10 @@ mount its socket in the application or build container.
 
 The script archives the exact commit into a temporary build context. Uncommitted
 changes, ignored files, local environment files and existing build outputs do not
-enter it. Commit intended source changes before building. Maven builds both Boot
-JARs together with Java 21; final images use only the JRE and their respective JAR,
+enter it. Commit intended source changes before building. Maven selects the
+control-plane module and builds its runtime and migration Boot JARs together with
+Java 21; the independent agent-service module is not included in these images.
+Agent packaging remains deferred to #192. Final images use only the JRE and their respective JAR,
 with UID/GID 10001, no source checkout, Maven or JDK. Builder and JRE multi-platform
 base indexes are pinned by digest in the Dockerfile. Review/update these pins
 explicitly for security maintenance; dependency versions remain owned by the POM.

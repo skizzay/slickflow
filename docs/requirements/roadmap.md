@@ -12,6 +12,26 @@ execution activation or merge.
 | 2 | [#129 — Register/unregister project-defined workflows](https://github.com/skizzay/slickflow/issues/129) | Authorized workflow lifecycle operations with project ownership, validation, version identity and preserved history; registration starts no execution. |
 | 3 | [#130 — Trigger execution and advance the next step](https://github.com/skizzay/slickflow/issues/130) | Start or resume the correct registered workflow/run safely, using a trigger model to be discussed with the owner before story breakdown. |
 
+## Agent Epic with owner-authorized story breakdown
+
+[#178 — Durable remote agent with configurable llama.cpp models](https://github.com/skizzay/slickflow/issues/178)
+has owner-authorized child stories #180–#194. The
+[implementation plan](agent-implementation-plan.md) lists their order, dependencies,
+epic/story branch flow, native Development links and merge-driven closure policy.
+Its [architecture](../architecture/durable-agent.md) distinguishes the #182 storage
+foundation, #183 model profiles, #184 authenticated intake and #185 opt-in
+text turn dispatch, #186 guarded run controls and pre-inference recovery, and
+#187 pagination and reconnectable streaming of committed events. #188 adds
+managed local artifacts and snapshot recovery for required workspace files.
+Ambiguous outcome recovery and tool execution remain proposed. Live model
+selection and qualification remain owner-gated.
+Operating decisions are tracked in #180's [operating contract](agent-operating-contract.md);
+development defaults are accepted, and no production operation or final merge
+is authorized. Ordering relative to #129/#130 is unchanged: independent agent work
+can proceed, while #193's workflow integration depends on those accepted contracts
+and merged delivery plus required worker capabilities. This additional Epic does
+not reprioritize the three existing goals.
+
 ## Integrated deployment baseline
 
 [PR #132](https://github.com/skizzay/slickflow/pull/132) merged the delivered
@@ -130,3 +150,21 @@ The [2026-11-26 consolidation record](../research/roadmap-reset-2026-11-26.md)
 preserves the retired issue map and earlier roadmap. Closed superseded issues are
 not completed-feature evidence. Existing architecture/contract documents describe
 implemented capabilities or longer-term proposed design, not extra active Epics.
+
+## Shared reusable-agent requirements
+
+#175 and unmerged PR #177 are superseded; their useful scope is retained in the
+[existing performer boundary](../architecture/workflow-boundaries.md#reusable-performers-and-model-selection)
+and [durable-agent design](../architecture/durable-agent.md#development-role-and-runtime-choice).
+Agent implementations and inference backends are independently swappable behind
+their respective ports. #178 supplies a durable agent implementation with its
+approved initial inference adapter; the shared workflow contract does not bind
+all agents to that backend. Model/profile choices require compatible authorized
+bindings, without silent fallback or inferred publication authority. Project workflows own development
+steps and use generic capabilities rather than per-project agent applications.
+
+#129 owns static declarations and remains independent of agent availability.
+#130 owns workflow invocation/results and starts only after #129 is accepted and
+closed. #193 retains its dependencies on #191, #129 and #130; independent agent
+service work does not reprioritize those gates. No new stories, resource budgets,
+write permissions or deployment authorization follow from this consolidation.

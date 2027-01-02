@@ -21,6 +21,9 @@ Create child stories only after the owner has reviewed the corresponding Epic an
 Favor deterministic scheduling and state transitions over AI-generated control decisions. Design retries for idempotency and recovery.
 
 Java conventions: use explicit imports for types instead of fully qualified class names in code, including tests; qualify a name only to resolve an actual collision. Use YAML for Spring configuration. Use Spring WebFlux for the HTTP layer; keep blocking JDBC/Flowable operations off reactive event-loop threads and preserve imperative transaction boundaries.
+In the agent module, use Lombok for generated fields where applicable. Use `@Slf4j` for loggers. The module's Lombok configuration generates instance loggers.
+
+Java tests: use JUnit 5 for new tests, with explicit Arrange, Act and Assert comment headings. Prefer MockitoExtension with annotated mocks and injection over manual mock creation. Keep framework-free unit tests distinct from disposable real-PostgreSQL integration tests; database guarantees require integration verification.
 
 Documentation categories: [research](docs/research/README.md), [requirements](docs/requirements/README.md), [architecture](docs/architecture/README.md), and [consumer user guide](docs/user-guide/README.md). Read the [architecture overview](docs/architecture/overview.md) and [roadmap](docs/requirements/roadmap.md) before changes. Keep reproduction instructions beside spike code and link them from research.
 
@@ -44,8 +47,19 @@ to scope source inspection; a repository-wide scan is not the onboarding path.
 | Main-only GitFlow branches, SemVer releases and hotfix propagation | [Branching and versioning](docs/requirements/branching-and-versioning.md) — proposed contract |
 | QA, specialist-agent and human review; durable feedback and skill improvement | [Review and feedback](docs/requirements/review-and-feedback.md) — proposed contract |
 | End-to-end target BPMN, review webhooks and matching Mermaid process views | [Development workflow reference](docs/architecture/workflow-reference.md) — non-executable architecture model |
+| Reusable development performers, agent/inference/model selection and publication authority | [Workflow/provider boundaries](docs/architecture/workflow-boundaries.md#reusable-performers-and-model-selection) — agent implementations and inference backends are independently swappable |
 | Flowable progression and ticket/repository integration boundaries | [Workflow and provider boundaries](docs/architecture/workflow-boundaries.md) — target design and implementation status |
 | Spring Boot worker OAuth2 settings and principal mapping | [Worker authentication](docs/user-guide/worker-authentication.md) — external identity provider; authentication boundary only |
+| Project-configured delivery validation and issue closure | [Project-configured delivery](docs/user-guide/story-delivery.md) — #181; advisory CI, frozen reviewed-epic validation and operator-attested reconciliation |
+| Agent story order, dependencies and epic integration/issue closure | [Agent implementation plan](docs/requirements/agent-implementation-plan.md) — #178, child stories #180–#194 |
+| Bounded agent turn dispatch, lease fencing and failure boundaries | [Agent dispatch](docs/user-guide/agent-dispatch.md) — #185; opt-in text turns |
+| Agent owner decisions, development defaults and hosting/execution gates | [Agent operating contract](docs/requirements/agent-operating-contract.md) — #180; accepted development defaults; hosting choices remain gated |
+| Agent foundation verification, schema/role isolation and health-only startup | [Agent persistence foundation](docs/user-guide/agent-persistence.md) — #182; trusted internal storage and schema verification |
+| Authenticated agent session/queued-run API and static project/resource authority | [Agent API](docs/user-guide/agent-api.md) — #184; disabled by default until identity and grants are configured |
+| Agent artifact promotion, orphan cleanup and workspace recovery | [Agent artifacts](docs/user-guide/agent-artifacts.md) — #188 managed local storage and snapshot verification |
+| Agent event history, SSE reconnect and retention gaps | [Agent event API](docs/user-guide/agent-api.md#committed-event-history-and-streaming) — #187 |
+| Trusted model registry, immutable profiles, bounded inference and qualification | [Agent model profiles](docs/user-guide/agent-model-profiles.md) — #183; disabled by default; fixtures are not live qualification |
+| Durable agent sessions, llama.cpp profiles, remote API and recovery | [Durable remote agent](docs/architecture/durable-agent.md) — #182 storage foundation implemented; remote runtime proposed; Epic #178 has owner-authorized stories |
 | Worker API messages, leases, fencing and cancellation | [Worker protocol](docs/requirements/worker-protocol.md) — proposed contract, not implemented endpoints |
 | Initial deployment target, operating decisions and authorization gates | [Control-plane deployment contract](docs/requirements/control-plane-deployment.md) — proposed; host verification and owner decisions pending |
 | Deployable runtime/migration images, revision identity and packaging smoke checks | [Control-plane packaging](docs/user-guide/control-plane-packaging.md) |

@@ -1,0 +1,33 @@
+name: Story delivery advisory checks
+
+# Candidate code can change this workflow and validator. This is diagnostic only;
+# merge and closure require operator validation from independently reviewed epic code.
+
+on:
+  pull_request:
+    branches: ['epic/*']
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  validate:
+    name: Advisory story diagnostics
+    if: github.repository == 'skizzay/slickflow' && startsWith(github.event.pull_request.base.ref, 'epic/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Test delivery guards
+        run: python3 -m unittest discover -s scripts/tests -p test_delivery.py -v
+      - name: Diagnose native linkage and target (advisory)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: python3 scripts/reconcile_delivery.py "$PR_NUMBER" --repository skizzay/slickflow --base-branch-template 'epic/{parent}' --head-branch-template 'story/{issue}' --head-branch-template 'feature/{parent}-{issue}' --require-user-merger

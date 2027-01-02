@@ -29,7 +29,7 @@ Worker outcomes and authenticated operator commands are additional process input
 Ticket creation does not authorize coding; approval and evidence guards remain
 mandatory. See the [event-driven sequence](workflow-boundaries.md#event-driven-process-entry-and-continuation).
 
-Codex drafts an epic and child stories; human approves the plan. Validate structured dependencies and acceptance-criteria coverage, reject cycles, create epic branch from main. Eligible stories receive isolated branches from the latest epic head. A story's dependencies are satisfied only after their PRs merge into the epic branch. Codex implements and tests, opens PR targeting epic branch. Copilot reviews; actionable feedback may trigger bounded remediation cycles. Required checks and merge permissions gate story integration. Once all stories merge, integration and architecture reviews run, then human approves the release-to-main PR and the exact versioned release.
+Codex drafts an epic and child stories; human approves the plan. Validate structured dependencies and acceptance-criteria coverage, reject cycles, create epic branch from main. Eligible stories receive isolated branches from the latest epic head. A story's dependencies are satisfied only after their PRs merge into the epic branch. Codex implements and tests, opens PR targeting epic branch. Copilot review is requested and its availability reported; human review controls approval. Actionable feedback may trigger bounded remediation cycles. Required checks and merge permissions gate story integration. Once all stories merge, integration and architecture reviews run, then human approves the release-to-main PR and the exact versioned release.
 
 The [main-only GitFlow contract](../requirements/branching-and-versioning.md)
 uses temporary epic/feature branches returning to their bases, with no develop
@@ -58,3 +58,21 @@ Codex unattended authentication/billing, Copilot review event behavior, branch p
 
 See [control-plane persistence](control-plane-persistence.md) for
 implemented schema ownership, migration modes, version pins and remaining boundaries.
+
+## Durable agent
+
+[The durable agent architecture](durable-agent.md) describes a remotely accessible
+llama.cpp-backed agent with its own schema in the existing PostgreSQL database.
+Epic [#178](https://github.com/skizzay/slickflow/issues/178) has owner-authorized
+child stories; the [implementation plan](../requirements/agent-implementation-plan.md)
+records dependencies and branch/merge gates. The agent owns its bounded conversation/tool loop;
+Flowable retains workflow sequencing and existing approval/worker safeguards.
+The independent `agent-service` module provides PostgreSQL session storage
+(#182), a model registry and inference adapter (#183), authenticated intake
+(#184), opt-in text turn dispatch (#185), and guarded run controls (#186).
+Clients can page or stream committed events (#187), and trusted integrations
+can publish verified artifacts and recover pinned workspace files (#188). Live
+identity, model qualification, and hosting remain gated. Tool execution and recovery of
+ambiguous provider outcomes are proposed.
+See the [foundation guide](../user-guide/agent-persistence.md) and
+[event API guide](../user-guide/agent-api.md#committed-event-history-and-streaming).

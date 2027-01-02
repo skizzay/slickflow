@@ -1,0 +1,40 @@
+spring:
+  application:
+    name: slickflow-agent
+  flyway:
+    enabled: false
+  main:
+    banner-mode: "off"
+slickflow:
+  agent:
+    api:
+      enabled: false
+    artifacts:
+      directory: ${SLICKFLOW_AGENT_ARTIFACT_DIRECTORY:}
+    dispatch:
+      enabled: false
+    models:
+      enabled: false
+      registry-path: ${SLICKFLOW_AGENT_MODEL_REGISTRY:}
+      allow-http-loopback: false
+    database:
+      url: ${SLICKFLOW_AGENT_DB_URL}
+      username: ${SLICKFLOW_AGENT_DB_USER}
+      password: ${SLICKFLOW_AGENT_DB_PASSWORD}
+      maximum-pool-size: 4
+server:
+  address: 127.0.0.1
+  port: 8081
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: false
+  health:
+    diskspace:
+      enabled: false
