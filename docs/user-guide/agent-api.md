@@ -194,7 +194,8 @@ approvals are not returned by profile listing. Capability flags describe model
 compatibility, not tool or GitHub/deployment authority.
 
 A pinned run whose snapshot or required workspace files cannot be verified
-returns 409 with `WORKSPACE_UNVERIFIED` on resume. See the
+returns 409 with `WORKSPACE_UNVERIFIED` on resume. A database or filesystem
+outage returns 503 with `STORAGE_UNAVAILABLE`. See the
 [workspace recovery guide](agent-artifacts.md#workspace-recovery).
 
 ## Errors, limits and verification

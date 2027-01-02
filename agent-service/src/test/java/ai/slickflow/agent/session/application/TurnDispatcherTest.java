@@ -5,6 +5,7 @@ import ai.slickflow.agent.session.application.port.out.WorkspaceReadiness;
 import ai.slickflow.agent.session.application.port.out.TurnInference;
 import ai.slickflow.agent.session.application.port.out.TurnStore;
 import ai.slickflow.agent.session.domain.AgentState.Run;
+import ai.slickflow.agent.session.domain.AgentState.Unavailable;
 import ai.slickflow.agent.session.domain.ApiFailure;
 import ai.slickflow.agent.session.domain.AgentState.RunStatus;
 import ai.slickflow.agent.session.domain.TurnExecution.Claim;
@@ -34,6 +35,7 @@ import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
@@ -244,6 +246,23 @@ class TurnDispatcherTest {
         assertThat(dispatched).isTrue();
         verify(store).fail(claim, Failure.WORKSPACE_UNVERIFIED);
         verify(store, never()).context(any());
+        verifyNoInteractions(inference);
+    }
+
+    @Test
+    void storageOutageDefersDispatchWithoutRecordingAWorkspaceMismatch() {
+        // Arrange
+        when(store.claim(owner)).thenReturn(Optional.of(claim));
+        var unavailable = new ApiFailure(ApiFailure.Code.STORAGE_UNAVAILABLE);
+        doThrow(unavailable).when(workspaces).verify(claim.run().id());
+        var dispatcher = new TurnDispatcher(store, transactions, inference, owner, workspaces);
+
+        // Act
+        var failed = catchThrowable(dispatcher::dispatchOnce);
+
+        // Assert
+        assertThat(failed).isInstanceOf(Unavailable.class).hasCause(unavailable);
+        verify(store, never()).fail(any(), any());
         verifyNoInteractions(inference);
     }
 

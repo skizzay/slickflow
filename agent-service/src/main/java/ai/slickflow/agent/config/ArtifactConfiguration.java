@@ -6,6 +6,7 @@ import ai.slickflow.agent.artifact.adapter.out.LocalArtifactBytes;
 import ai.slickflow.agent.artifact.adapter.out.LocalWorkspaceFiles;
 import ai.slickflow.agent.artifact.application.ArtifactService;
 import ai.slickflow.agent.artifact.application.port.in.VerifyWorkspace;
+import ai.slickflow.agent.artifact.domain.ArtifactState;
 import ai.slickflow.agent.artifact.domain.ArtifactState.Failure;
 import ai.slickflow.agent.session.adapter.out.persistence.JdbcAgentTransactions;
 import ai.slickflow.agent.session.application.port.out.WorkspaceReadiness;
@@ -34,8 +35,12 @@ public class ArtifactConfiguration {
         return runId -> {
             try {
                 workspaces.verifyIfPinned(runId);
-            } catch (Failure | Unavailable failure) {
-                throw new ApiFailure(Code.WORKSPACE_UNVERIFIED, failure);
+            } catch (Failure failure) {
+                var code = failure.code() == ArtifactState.Code.STORAGE_UNAVAILABLE
+                        ? Code.STORAGE_UNAVAILABLE : Code.WORKSPACE_UNVERIFIED;
+                throw new ApiFailure(code, failure);
+            } catch (Unavailable failure) {
+                throw new ApiFailure(Code.STORAGE_UNAVAILABLE, failure);
             }
         };
     }

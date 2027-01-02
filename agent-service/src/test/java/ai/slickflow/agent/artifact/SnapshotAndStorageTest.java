@@ -157,7 +157,7 @@ class SnapshotAndStorageTest {
         var failure = catchThrowable(() -> new LocalWorkspaceFiles(root).restore(pin, snapshot));
 
         // Assert
-        assertFailure(failure, Code.WORKSPACE_UNVERIFIED);
+        assertFailure(failure, Code.STORAGE_UNAVAILABLE);
         assertThat(failure).hasCauseInstanceOf(IOException.class);
         assertThat(snapshot.toString()).doesNotContain("AA==");
         try (var entries = Files.list(parent)) {

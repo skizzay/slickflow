@@ -110,6 +110,7 @@ public final class ArtifactService implements ManageArtifacts, VerifyWorkspace {
             if (!pin.workspace().equals(snapshot.workspace())) throw failure(Code.CONFLICT);
             return snapshot;
         } catch (Failure failure) {
+            if (failure.code() == Code.STORAGE_UNAVAILABLE) throw failure;
             throw new Failure(Code.WORKSPACE_UNVERIFIED, failure);
         }
     }

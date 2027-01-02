@@ -5,6 +5,7 @@ import ai.slickflow.agent.session.application.port.out.TransactionBoundary;
 import ai.slickflow.agent.session.application.port.out.WorkspaceReadiness;
 import ai.slickflow.agent.session.application.port.out.TurnInference;
 import ai.slickflow.agent.session.application.port.out.TurnStore;
+import ai.slickflow.agent.session.domain.AgentState.Unavailable;
 import ai.slickflow.agent.session.domain.ApiFailure;
 import ai.slickflow.agent.session.domain.TurnExecution.Claim;
 import ai.slickflow.agent.session.domain.TurnExecution.Context;
@@ -45,6 +46,8 @@ public final class TurnDispatcher implements DispatchTurns {
         try {
             workspaces.verify(claim.run().id());
         } catch (ApiFailure failure) {
+            if (failure.code() == ApiFailure.Code.STORAGE_UNAVAILABLE) throw new Unavailable(failure);
+            if (failure.code() != ApiFailure.Code.WORKSPACE_UNVERIFIED) throw failure;
             fail(claim, Failure.WORKSPACE_UNVERIFIED);
             return;
         }

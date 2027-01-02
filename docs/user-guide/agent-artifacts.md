@@ -53,7 +53,10 @@ the responsibility of the later execution integration.
 Before resuming a pinned run, the agent checks the stored snapshot, marker and
 required files. A missing or changed workspace produces `WORKSPACE_UNVERIFIED`.
 The dispatcher checks again before provider work and pauses a run with an
-unverified workspace before inference. Text-only runs without a workspace pin
+unverified workspace before inference. A storage outage returns
+`STORAGE_UNAVAILABLE` and defers dispatch without recording a workspace
+mismatch. The regular lease recovery path handles the outstanding claim.
+Text-only runs without a workspace pin
 continue through the existing path. Recovery uses verified file bytes rather
 than conversation history.
 

@@ -70,8 +70,9 @@ Flowable retains workflow sequencing and existing approval/worker safeguards.
 The independent `agent-service` module provides PostgreSQL session storage
 (#182), a model registry and inference adapter (#183), authenticated intake
 (#184), opt-in text turn dispatch (#185), and guarded run controls (#186).
-Clients can page or stream committed events (#187). Live identity, model
-qualification, and hosting remain gated. Tool execution and recovery of
+Clients can page or stream committed events (#187), and trusted integrations
+can publish verified artifacts and recover pinned workspace files (#188). Live
+identity, model qualification, and hosting remain gated. Tool execution and recovery of
 ambiguous provider outcomes are proposed.
 See the [foundation guide](../user-guide/agent-persistence.md) and
 [event API guide](../user-guide/agent-api.md#committed-event-history-and-streaming).

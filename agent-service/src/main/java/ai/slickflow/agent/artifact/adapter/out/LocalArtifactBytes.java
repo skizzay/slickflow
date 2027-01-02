@@ -8,13 +8,14 @@ import ai.slickflow.agent.artifact.domain.ArtifactState.Key;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
-import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.DirectoryIteratorException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
 import java.util.Optional;
 import java.util.TreeSet;
@@ -27,10 +28,15 @@ public final class LocalArtifactBytes implements ArtifactBytes {
     public LocalArtifactBytes(Path root) { this.root = root == null ? null : root.toAbsolutePath().normalize(); }
 
     @Override public Optional<byte[]> read(Key key) {
-        try (var stream = Files.newInputStream(folder(key, false).resolve(key.id().toString()), LinkOption.NOFOLLOW_LINKS)) {
-            var bytes = stream.readNBytes(ArtifactState.MAX_BYTES + 1);
-            if (bytes.length > ArtifactState.MAX_BYTES) throw new Failure(Code.DIGEST_MISMATCH, null);
-            return Optional.of(bytes);
+        try {
+            var file = folder(key, false).resolve(key.id().toString());
+            var attributes = ManagedFiles.attributes(file).orElseThrow(() -> new NoSuchFileException(file.toString()));
+            if (!attributes.isRegularFile()) throw unavailable(null);
+            try (var stream = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+                var bytes = stream.readNBytes(ArtifactState.MAX_BYTES + 1);
+                if (bytes.length > ArtifactState.MAX_BYTES) throw new Failure(Code.DIGEST_MISMATCH, null);
+                return Optional.of(bytes);
+            }
         } catch (NoSuchFileException absent) {
             return Optional.empty();
         } catch (IOException failure) {
@@ -83,6 +89,8 @@ public final class LocalArtifactBytes implements ArtifactBytes {
             }
         } catch (NoSuchFileException absent) {
             return List.of();
+        } catch (DirectoryIteratorException failure) {
+            throw unavailable(failure.getCause());
         } catch (IOException failure) {
             throw unavailable(failure);
         }
@@ -102,18 +110,12 @@ public final class LocalArtifactBytes implements ArtifactBytes {
     private Path folder(Key key, boolean create) throws IOException { return folder(key.projectId(), create); }
 
     private Path folder(UUID project, boolean create) throws IOException {
-        if (root == null || !Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) throw unavailable(null);
+        if (root == null || ManagedFiles.attributes(root).filter(BasicFileAttributes::isDirectory).isEmpty())
+            throw unavailable(null);
         var directory = root.resolve(project.toString());
-        if (create) {
-            try {
-                Files.createDirectory(directory);
-                forceDirectory(root);
-            } catch (FileAlreadyExistsException alreadyPresent) {
-                // Another key in this project may have created the directory.
-            }
-        }
-        if (Files.notExists(directory, LinkOption.NOFOLLOW_LINKS)) throw new NoSuchFileException(project.toString());
-        if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) throw unavailable(null);
+        if (create && ManagedFiles.createDirectory(directory)) forceDirectory(root);
+        var attributes = ManagedFiles.attributes(directory).orElseThrow(() -> new NoSuchFileException(project.toString()));
+        if (!attributes.isDirectory()) throw unavailable(null);
         return directory;
     }
 

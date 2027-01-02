@@ -4,6 +4,7 @@ import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -13,6 +14,9 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** Real HTTP/JWT/PostgreSQL verification; synthetic model metadata never establishes live qualification. */
@@ -491,9 +495,12 @@ class AgentApiIntegrationTest extends AgentApiFixture {
         }
     }
 
-    @Test
-    void missingPinnedSnapshotRefusesResumeWithoutChangingRunVersion() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void resumeDistinguishesMissingSnapshotFromUnavailableStorage(boolean rootAvailable, @TempDir Path root) throws Exception {
         // Arrange
+        context.close();
+        startApi("--slickflow.agent.artifacts.directory=" + (rootAvailable ? root : root.resolve("not-mounted")));
         var sessionId = createdSession(ownerToken, project);
         var submitted = send("POST", "/sessions/" + sessionId + "/runs", ownerToken, runBody("fixture"), UUID.randomUUID(), "\"0\"");
         var runId = UUID.fromString(tree(submitted).path("runId").stringValue());
@@ -512,8 +519,9 @@ class AgentApiIntegrationTest extends AgentApiFixture {
         var current = send("GET", path, ownerToken, null, null, null);
 
         // Assert
-        assertThat(resume.statusCode()).isEqualTo(409);
-        assertThat(tree(resume).path("code").stringValue()).isEqualTo("WORKSPACE_UNVERIFIED");
+        assertThat(resume.statusCode()).isEqualTo(rootAvailable ? 409 : 503);
+        assertThat(tree(resume).path("code").stringValue())
+                .isEqualTo(rootAvailable ? "WORKSPACE_UNVERIFIED" : "STORAGE_UNAVAILABLE");
         assertThat(tree(current).path("status").stringValue()).isEqualTo("PAUSED");
         assertThat(tree(current).path("version").longValue()).isEqualTo(1);
     }
