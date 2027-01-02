@@ -8,7 +8,7 @@ import javax.sql.DataSource;
 /** Schema-local grants and fail-closed checks for the distinct runtime identity. */
 public final class AgentDatabasePrivileges {
     private static final List<String> MUTABLE = List.of("agent_session", "agent_run", "run_step", "outbox");
-    private static final List<String> IMMUTABLE = List.of("model_profile_revision", "session_event", "command_receipt");
+    private static final List<String> IMMUTABLE = List.of("artifact", "run_workspace", "model_profile_revision", "session_event", "command_receipt");
     private static final List<String> FORBIDDEN = List.of("DELETE", "TRUNCATE", "REFERENCES", "TRIGGER", "MAINTAIN",
             "SELECT WITH GRANT OPTION", "INSERT WITH GRANT OPTION", "UPDATE WITH GRANT OPTION");
 

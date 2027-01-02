@@ -1,9 +1,12 @@
 package ai.slickflow.agent.session.application;
 
 import ai.slickflow.agent.session.application.port.out.TransactionBoundary;
+import ai.slickflow.agent.session.application.port.out.WorkspaceReadiness;
 import ai.slickflow.agent.session.application.port.out.TurnInference;
 import ai.slickflow.agent.session.application.port.out.TurnStore;
 import ai.slickflow.agent.session.domain.AgentState.Run;
+import ai.slickflow.agent.session.domain.AgentState.Unavailable;
+import ai.slickflow.agent.session.domain.ApiFailure;
 import ai.slickflow.agent.session.domain.AgentState.RunStatus;
 import ai.slickflow.agent.session.domain.TurnExecution.Claim;
 import ai.slickflow.agent.session.domain.TurnExecution.Context;
@@ -32,9 +35,11 @@ import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -46,6 +51,7 @@ class TurnDispatcherTest {
     @Mock TurnStore store;
     @Captor ArgumentCaptor<Intent> intent;
     @Mock TurnInference inference;
+    @Mock WorkspaceReadiness workspaces;
     @Spy InlineTransactions transactions = new InlineTransactions();
     private final UUID owner = UUID.randomUUID();
     private final UUID pinnedId = UUID.randomUUID();
@@ -59,7 +65,7 @@ class TurnDispatcherTest {
         givenClaim();
         when(inference.resolve(pinnedId)).thenReturn(profile);
         when(store.prepare(eq(claim), any())).thenReturn(false);
-        var dispatcher = new TurnDispatcher(store, transactions, inference, owner);
+        var dispatcher = new TurnDispatcher(store, transactions, inference, owner, workspaces);
 
         // Act
         var dispatched = dispatcher.dispatchOnce();
@@ -86,7 +92,7 @@ class TurnDispatcherTest {
             assertThat(transactions.active).isFalse();
             return new Output("partial text", 8, 2, true);
         });
-        var dispatcher = new TurnDispatcher(store, transactions, inference, owner);
+        var dispatcher = new TurnDispatcher(store, transactions, inference, owner, workspaces);
 
         // Act
         dispatcher.dispatchOnce();
@@ -103,7 +109,7 @@ class TurnDispatcherTest {
     void idlePollDoesNotLoadContextOrContactProvider() {
         // Arrange
         when(store.claim(owner)).thenReturn(Optional.empty());
-        var dispatcher = new TurnDispatcher(store, transactions, inference, owner);
+        var dispatcher = new TurnDispatcher(store, transactions, inference, owner, workspaces);
 
         // Act
         var dispatched = dispatcher.dispatchOnce();
@@ -120,7 +126,7 @@ class TurnDispatcherTest {
         // Arrange
         when(store.claim(owner)).thenReturn(Optional.of(claim));
         when(store.context(claim)).thenReturn(new Context(input, List.of()));
-        var dispatcher = new TurnDispatcher(store, transactions, inference, owner);
+        var dispatcher = new TurnDispatcher(store, transactions, inference, owner, workspaces);
 
         // Act
         dispatcher.dispatchOnce();
@@ -136,7 +142,7 @@ class TurnDispatcherTest {
         // Arrange
         givenClaim();
         when(inference.resolve(pinnedId)).thenThrow(new Rejected(Failure.MODEL_UNAVAILABLE));
-        var dispatcher = new TurnDispatcher(store, transactions, inference, owner);
+        var dispatcher = new TurnDispatcher(store, transactions, inference, owner, workspaces);
 
         // Act
         dispatcher.dispatchOnce();
@@ -152,7 +158,7 @@ class TurnDispatcherTest {
         // Arrange
         givenClaim();
         when(inference.resolve(pinnedId)).thenReturn(new Profile(UUID.randomUUID(), profile.fingerprint(), 4096, 64, 500));
-        var dispatcher = new TurnDispatcher(store, transactions, inference, owner);
+        var dispatcher = new TurnDispatcher(store, transactions, inference, owner, workspaces);
 
         // Act
         dispatcher.dispatchOnce();
@@ -171,7 +177,7 @@ class TurnDispatcherTest {
         when(inference.resolve(pinnedId)).thenReturn(profile);
         when(store.prepare(eq(claim), any())).thenReturn(true);
         when(inference.complete(any(), anyLong())).thenReturn(output);
-        var dispatcher = new TurnDispatcher(store, transactions, inference, owner);
+        var dispatcher = new TurnDispatcher(store, transactions, inference, owner, workspaces);
 
         // Act
         dispatcher.dispatchOnce();
@@ -193,7 +199,7 @@ class TurnDispatcherTest {
         when(store.prepare(eq(claim), any())).thenReturn(true);
         var output = new Output("answer", 8, 2, false);
         when(inference.complete(any(), anyLong())).thenReturn(output);
-        var dispatcher = new TurnDispatcher(store, transactions, inference, owner);
+        var dispatcher = new TurnDispatcher(store, transactions, inference, owner, workspaces);
 
         // Act
         dispatcher.dispatchOnce();
@@ -224,6 +230,40 @@ class TurnDispatcherTest {
                 Arguments.of(new Output("x".repeat(16385), 8, 2, false), Failure.INVALID_OUTPUT),
                 Arguments.of(new Output("invalid" + (char) 0, 8, 2, false), Failure.INVALID_OUTPUT),
                 Arguments.of(new Output(String.valueOf((char) 0xd800), 8, 2, false), Failure.INVALID_OUTPUT));
+    }
+
+    @Test
+    void unavailableWorkspaceBlocksPreparationAndProviderCalls() {
+        // Arrange
+        when(store.claim(owner)).thenReturn(Optional.of(claim));
+        doThrow(new ApiFailure(ApiFailure.Code.WORKSPACE_UNVERIFIED)).when(workspaces).verify(claim.run().id());
+        var dispatcher = new TurnDispatcher(store, transactions, inference, owner, workspaces);
+
+        // Act
+        var dispatched = dispatcher.dispatchOnce();
+
+        // Assert
+        assertThat(dispatched).isTrue();
+        verify(store).fail(claim, Failure.WORKSPACE_UNVERIFIED);
+        verify(store, never()).context(any());
+        verifyNoInteractions(inference);
+    }
+
+    @Test
+    void storageOutageDefersDispatchWithoutRecordingAWorkspaceMismatch() {
+        // Arrange
+        when(store.claim(owner)).thenReturn(Optional.of(claim));
+        var unavailable = new ApiFailure(ApiFailure.Code.STORAGE_UNAVAILABLE);
+        doThrow(unavailable).when(workspaces).verify(claim.run().id());
+        var dispatcher = new TurnDispatcher(store, transactions, inference, owner, workspaces);
+
+        // Act
+        var failed = catchThrowable(dispatcher::dispatchOnce);
+
+        // Assert
+        assertThat(failed).isInstanceOf(Unavailable.class).hasCause(unavailable);
+        verify(store, never()).fail(any(), any());
+        verifyNoInteractions(inference);
     }
 
     private void givenClaim() {

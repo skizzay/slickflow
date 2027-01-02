@@ -73,6 +73,12 @@ shadow their validation data.
 The bootstrap tests exercise the migration entry point and startup with separate
 roles; this is not a production provisioning recipe.
 
+The artifact metadata table uses a project ID and opaque artifact UUID. The
+runtime can insert and read metadata, and the database validates the digest
+format and byte size. Immutable run workspace pins use same-project foreign keys.
+The [artifact guide](agent-artifacts.md) describes byte verification, local
+promotion, orphan cleanup and restore operations.
+
 The released control-plane V1, its Flyway history, schema search path and runtime
 credentials stay independent. Agent V1 evolves directly before the first agent
 release; upgrading an existing development agent schema requires recreating that

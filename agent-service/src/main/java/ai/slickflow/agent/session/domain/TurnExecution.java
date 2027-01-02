@@ -46,6 +46,7 @@ public final class TurnExecution {
     @RequiredArgsConstructor
     public enum Failure {
         MODEL_UNAVAILABLE(false),
+        WORKSPACE_UNVERIFIED(false),
         EMPTY_INPUT(false),
         INPUT_BUDGET(false),
         CLAIM_BUDGET(false),

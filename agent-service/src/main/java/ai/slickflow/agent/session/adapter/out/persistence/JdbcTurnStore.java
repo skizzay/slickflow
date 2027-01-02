@@ -163,8 +163,10 @@ public final class JdbcTurnStore implements TurnStore, RunCommands {
         if (run.status() == RunStatus.CANCELLING)
             finishControl(locked.session(), run, RunControl.cancelled(),
                     hasInference(run.id()) ? reason.name() : "CONTROL_BEFORE_INFERENCE");
-        else if (run.status() == RunStatus.PAUSING && !hasInference(run.id()))
-            finishControl(locked.session(), run, RunControl.paused(), "CONTROL_BEFORE_INFERENCE");
+        else if ((run.status() == RunStatus.PAUSING || reason == Failure.WORKSPACE_UNVERIFIED)
+                && !hasInference(run.id()))
+            finishControl(locked.session(), run, RunControl.paused(),
+                    reason == Failure.WORKSPACE_UNVERIFIED ? reason.name() : "CONTROL_BEFORE_INFERENCE");
         else recordFailure(locked.session(), run, reason);
         release(locked.admission());
     }

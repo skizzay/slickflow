@@ -2,8 +2,11 @@ package ai.slickflow.agent.session.application;
 
 import ai.slickflow.agent.session.application.port.in.DispatchTurns;
 import ai.slickflow.agent.session.application.port.out.TransactionBoundary;
+import ai.slickflow.agent.session.application.port.out.WorkspaceReadiness;
 import ai.slickflow.agent.session.application.port.out.TurnInference;
 import ai.slickflow.agent.session.application.port.out.TurnStore;
+import ai.slickflow.agent.session.domain.AgentState.Unavailable;
+import ai.slickflow.agent.session.domain.ApiFailure;
 import ai.slickflow.agent.session.domain.TurnExecution.Claim;
 import ai.slickflow.agent.session.domain.TurnExecution.Context;
 import ai.slickflow.agent.session.domain.TurnExecution.Failure;
@@ -31,6 +34,7 @@ public final class TurnDispatcher implements DispatchTurns {
     private final TransactionBoundary transactions;
     private final TurnInference inference;
     private final UUID owner;
+    private final WorkspaceReadiness workspaces;
 
     @Override public boolean dispatchOnce() {
         var claim = transactions.required(() -> store.claim(owner));
@@ -39,6 +43,14 @@ public final class TurnDispatcher implements DispatchTurns {
     }
 
     private void execute(Claim claim) {
+        try {
+            workspaces.verify(claim.run().id());
+        } catch (ApiFailure failure) {
+            if (failure.code() == ApiFailure.Code.STORAGE_UNAVAILABLE) throw new Unavailable(failure);
+            if (failure.code() != ApiFailure.Code.WORKSPACE_UNVERIFIED) throw failure;
+            fail(claim, Failure.WORKSPACE_UNVERIFIED);
+            return;
+        }
         var context = transactions.required(() -> store.context(claim));
         if (context.input().isBlank()) {
             fail(claim, Failure.EMPTY_INPUT);

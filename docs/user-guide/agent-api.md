@@ -193,6 +193,11 @@ is required. Endpoint routes, artifact/build hashes, secret references and manif
 approvals are not returned by profile listing. Capability flags describe model
 compatibility, not tool or GitHub/deployment authority.
 
+A pinned run whose snapshot or required workspace files cannot be verified
+returns 409 with `WORKSPACE_UNVERIFIED` on resume. A database or filesystem
+outage returns 503 with `STORAGE_UNAVAILABLE`. See the
+[workspace recovery guide](agent-artifacts.md#workspace-recovery).
+
 ## Errors, limits and verification
 
 Wrapped failures retain their causes internally. HTTP and SSE responses expose only the documented error fields.

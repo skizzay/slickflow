@@ -12,6 +12,15 @@ create table agent_session (
     unique (project_id, id)
 );
 
+create table artifact (
+    project_id uuid not null,
+    id uuid not null,
+    sha256 text not null check (sha256 ~ '^[a-f0-9]{64}$'),
+    size_bytes bigint not null check (size_bytes >= 0),
+    created_at timestamptz not null default current_timestamp,
+    primary key (project_id, id)
+);
+
 create table model_profile_revision (
     id uuid primary key,
     profile_key text not null check (length(profile_key) between 1 and 128),
@@ -45,6 +54,20 @@ create table agent_run (
 create unique index one_nonterminal_run_per_session on agent_run(session_id)
     where status not in ('SUCCEEDED', 'FAILED', 'CANCELLED');
 create index agent_run_status_order on agent_run(status, created_at, id);
+
+create table run_workspace (
+    run_id uuid primary key,
+    session_id uuid not null,
+    project_id uuid not null,
+    snapshot_id uuid not null,
+    repository text not null check (length(repository) between 1 and 512),
+    commit_id text not null check (commit_id ~ '^[a-f0-9]{40}([a-f0-9]{24})?$'),
+    branch text not null check (length(branch) between 1 and 512),
+    generation bigint not null check (generation > 0),
+    foreign key (session_id, run_id) references agent_run(session_id, id),
+    foreign key (project_id, session_id) references agent_session(project_id, id),
+    foreign key (project_id, snapshot_id) references artifact(project_id, id)
+);
 
 create table dispatch_admission (
     singleton boolean primary key default true check (singleton),

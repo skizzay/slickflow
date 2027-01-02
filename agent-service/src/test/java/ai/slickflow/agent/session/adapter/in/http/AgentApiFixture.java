@@ -145,7 +145,7 @@ abstract class AgentApiFixture {
         }
     }
 
-    protected void startApi() {
+    protected void startApi(String... additionalSettings) {
         var args = new ArrayList<>(List.of("--server.port=0", "--server.address=127.0.0.1", "--logging.level.root=ERROR",
                 "--slickflow.agent.database.url=" + databaseUrl,
                 "--slickflow.agent.database.username=" + runtimeRole,
@@ -159,6 +159,7 @@ abstract class AgentApiFixture {
         grant(args, 2, "foreign-service", "SERVICE", List.of(otherProject), true);
         grant(args, 3, "worker-a", "WORKER", List.of(project), true);
         grant(args, 4, "reader-a", "SERVICE", List.of(project), false);
+        args.addAll(List.of(additionalSettings));
         context = new SpringApplicationBuilder(AgentApplication.class, Fixtures.class)
                 .web(WebApplicationType.REACTIVE).run(args.toArray(String[]::new));
         base = "http://127.0.0.1:" + ((WebServerApplicationContext) context).getWebServer().getPort();

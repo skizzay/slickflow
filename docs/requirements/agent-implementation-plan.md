@@ -46,8 +46,10 @@ PR #200, merged as `20677433bbf2086f387f03bfa89b3437b3fe5be8`.
 #185 delivered the [bounded turn dispatcher](../user-guide/agent-dispatch.md)
 through PR #201, merged as `543ce279ccd069caa4aa33b18aafccd002ab100e`.
 #186 delivered guarded run controls and pre-inference recovery through PR #202,
-merged as `75c35b954a63ef15d849f79e76b1d112bd6a7230`. #187 adds
-authorized history, SSE replay and explicit retention-gap responses. The [foundation guide](../user-guide/agent-persistence.md)
+merged as `75c35b954a63ef15d849f79e76b1d112bd6a7230`. #187 delivered
+authorized history, SSE replay and explicit retention-gap responses in PR #203,
+merged as `c00da2a0a793b3fddc4f5b542e1dc9bc18d9315d`. #188 adds
+project-scoped artifact promotion, orphan cleanup and guarded workspace recovery. The [foundation guide](../user-guide/agent-persistence.md)
 describes storage limits; the [model guide](../user-guide/agent-model-profiles.md)
 describes disabled-by-default registry/inference foundations and pending live qualification. All subsequent capabilities and final Epic
 integration still require their own delivery and review.

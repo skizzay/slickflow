@@ -43,6 +43,8 @@ import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
@@ -135,9 +137,41 @@ class AgentBootstrapIntegrationTest {
                 .containsEntry("port", "8081").containsEntry("exposedEndpoints", "health")
                 .containsEntry("runCount", 0).containsEntry("modelsDisabled", true);
         assertThat(restarted).isEqualTo(first);
-        assertThat(tableCount).isEqualTo(9);
+        assertThat(tableCount).isEqualTo(11);
         assertThat(migrationCount).isEqualTo(1);
         assertThat(sentinel).isEqualTo("untouched-fixture");
+    }
+
+    @Test
+    void artifactMetadataUsesProjectIdentityAndIsInsertOnlyForRuntime() {
+        // Arrange
+        migrate();
+        var jdbc = new JdbcTemplate(runtime);
+        var artifact = UUID.randomUUID();
+        var first = UUID.randomUUID();
+        var second = UUID.randomUUID();
+        String insert = "insert into artifact(project_id,id,sha256,size_bytes) values (?,?,?,?)";
+        String digest = "a".repeat(64);
+
+        // Act
+        jdbc.update(insert, first, artifact, digest, 17L);
+        jdbc.update(insert, second, artifact, "b".repeat(64), 9L);
+        var duplicate = catchThrowable(() -> jdbc.update(insert, first, artifact, digest, 17L));
+        var badDigest = catchThrowable(() -> jdbc.update(insert, first, UUID.randomUUID(), "../fixture", 0L));
+        var negativeSize = catchThrowable(() -> jdbc.update(insert, first, UUID.randomUUID(), digest, -1L));
+        var update = catchThrowable(() -> jdbc.update("update artifact set size_bytes=0"));
+        var delete = catchThrowable(() -> jdbc.update("delete from artifact"));
+
+        // Assert
+        assertThat(jdbc.queryForObject("select sha256 from artifact where project_id=? and id=?",
+                String.class, first, artifact)).isEqualTo(digest);
+        assertThat(jdbc.queryForObject("select size_bytes from artifact where project_id=? and id=?",
+                Long.class, second, artifact)).isEqualTo(9L);
+        assertThat(duplicate).isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(badDigest).isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(negativeSize).isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(update).isInstanceOf(DataAccessException.class);
+        assertThat(delete).isInstanceOf(DataAccessException.class);
     }
 
     @ParameterizedTest
