@@ -1,7 +1,8 @@
 package ai.slickflow.agent.config;
 
 import ai.slickflow.agent.artifact.application.port.in.VerifyWorkspace;
-import ai.slickflow.agent.session.domain.AgentState.Unavailable;
+import ai.slickflow.agent.artifact.domain.ArtifactState.Failure;
+import ai.slickflow.agent.artifact.domain.ArtifactState.Code;
 import ai.slickflow.agent.session.domain.ApiFailure;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -21,7 +22,7 @@ class ArtifactConfigurationTest {
     void jdbcFailureRetainsItsCauseAndStorageUnavailableClassification() {
         // Arrange
         var run = UUID.randomUUID();
-        var cause = new Unavailable(new IllegalStateException("synthetic database outage"));
+        var cause = new Failure(Code.STORAGE_UNAVAILABLE, new IllegalStateException("synthetic database outage"));
         doThrow(cause).when(workspaces).verifyIfPinned(run);
         var readiness = new ArtifactConfiguration().agentWorkspaceReadiness(workspaces);
 

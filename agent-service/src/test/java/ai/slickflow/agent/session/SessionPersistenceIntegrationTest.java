@@ -3,6 +3,7 @@ package ai.slickflow.agent.session;
 import ai.slickflow.agent.AgentDatabaseMigrator;
 import ai.slickflow.agent.artifact.adapter.out.JacksonSnapshotCodec;
 import ai.slickflow.agent.artifact.adapter.out.JdbcArtifactCatalog;
+import ai.slickflow.agent.artifact.adapter.out.JdbcArtifactTransactions;
 import ai.slickflow.agent.artifact.adapter.out.LocalArtifactBytes;
 import ai.slickflow.agent.artifact.adapter.out.LocalWorkspaceFiles;
 import ai.slickflow.agent.artifact.application.ArtifactService;
@@ -313,7 +314,7 @@ class SessionPersistenceIntegrationTest {
 
     private ArtifactService artifacts(Path root) {
         return new ArtifactService(new JdbcArtifactCatalog(jdbc), new LocalArtifactBytes(root),
-                new JacksonSnapshotCodec(), new LocalWorkspaceFiles(root), new JdbcAgentTransactions(new JdbcTransactionManager(jdbc.getDataSource())));
+                new JacksonSnapshotCodec(), new LocalWorkspaceFiles(root), new JdbcArtifactTransactions(new JdbcTransactionManager(jdbc.getDataSource())));
     }
 
     private static void assertArtifactFailure(Throwable cause, Code code) {

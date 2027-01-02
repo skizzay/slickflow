@@ -4,6 +4,7 @@ import ai.slickflow.agent.artifact.application.port.in.ManageArtifacts;
 import ai.slickflow.agent.artifact.application.port.in.VerifyWorkspace;
 import ai.slickflow.agent.artifact.application.port.out.ArtifactBytes;
 import ai.slickflow.agent.artifact.application.port.out.ArtifactCatalog;
+import ai.slickflow.agent.artifact.application.port.out.ArtifactTransactions;
 import ai.slickflow.agent.artifact.application.port.out.SnapshotCodec;
 import ai.slickflow.agent.artifact.application.port.out.WorkspaceFiles;
 import ai.slickflow.agent.artifact.domain.ArtifactState;
@@ -14,7 +15,6 @@ import ai.slickflow.agent.artifact.domain.ArtifactState.Metadata;
 import ai.slickflow.agent.artifact.domain.ArtifactState.Pin;
 import ai.slickflow.agent.artifact.domain.ArtifactState.Snapshot;
 import ai.slickflow.agent.artifact.domain.ArtifactState.Sweep;
-import ai.slickflow.agent.session.application.port.out.TransactionBoundary;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
@@ -29,7 +29,7 @@ public final class ArtifactService implements ManageArtifacts, VerifyWorkspace {
     private final ArtifactBytes storage;
     private final SnapshotCodec codec;
     private final WorkspaceFiles workspaces;
-    private final TransactionBoundary transactions;
+    private final ArtifactTransactions transactions;
 
     @Override public Metadata promote(UUID project, Key key, String digest, byte[] content) {
         authorize(project, key);

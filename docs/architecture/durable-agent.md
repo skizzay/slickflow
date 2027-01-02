@@ -552,7 +552,8 @@ minimum necessary content, redact before persistence and exclude credentials and
 private model reasoning. Public evidence contains only sanitized fixtures.
 
 The #188 local adapter serializes publication and orphan removal with a
-transaction-scoped PostgreSQL lock per artifact. The local write and rename
+transaction-scoped PostgreSQL lock per artifact. The artifact core owns its
+transaction port. Configuration wires it to a JDBC adapter. The local write and rename
 precede the metadata insert; no remote store call is involved. A verified
 snapshot can be restored into a managed run directory. Resume and dispatch
 recheck the immutable pin, manifest digest, marker, and required file bytes
