@@ -116,6 +116,7 @@ constraints must be made executable with the implementing migration and tests.
 | `tool_call` | ID, step ID, tool name/version, validated argument reference, stable operation key, execution reference, status, result/evidence reference |
 | `context_snapshot` | ID, session ID, covered event sequence, summary artifact reference, source manifest, summarizer profile revision |
 | `artifact` | Project ID and opaque artifact UUID, SHA-256 digest, byte size and creation time. The runtime can insert and read metadata. |
+| `context_snapshot` | Immutable snapshot provenance with a session event range, bounded source manifest, same-project artifact and pinned summarizer profile revision. |
 | `run_workspace` | Immutable run/project pairing, repository, commit, branch, generation and same-project snapshot artifact. |
 | `command_receipt` | Caller issuer/subject, operation, idempotency key, request digest, resulting resource IDs, durable response status/reference |
 | `outbox` | ID, aggregate ID, event type, bounded payload/reference, delivery status, retry metadata |
@@ -535,6 +536,10 @@ expired SlickFlow assignment or invalid approval. There is no automatic approval
 endpoint or model-generated authorization in this proposal.
 
 ## Context, artifacts and privacy
+
+PostgreSQL persists immutable snapshot provenance and validates the range
+endpoints against the session journal. Exact manifest coverage and snapshot
+selection belong to the compaction service and remain pending.
 
 Retain the authoritative event history and create versioned summaries with exact
 source coverage. Summaries preserve goals, decisions, completed/outstanding work

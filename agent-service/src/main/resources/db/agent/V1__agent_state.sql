@@ -118,6 +118,23 @@ create table run_step (
     unique (run_id, ordinal, attempt)
 );
 
+create table context_snapshot (
+    id uuid primary key,
+    project_id uuid not null,
+    session_id uuid not null,
+    first_event_sequence bigint not null check (first_event_sequence > 0),
+    covered_event_sequence bigint not null check (covered_event_sequence >= first_event_sequence),
+    source_manifest jsonb not null check (jsonb_typeof(source_manifest) = 'object' and
+        octet_length(source_manifest::text) <= 262144),
+    artifact_id uuid not null,
+    summarizer_profile_revision_id uuid not null references model_profile_revision(id),
+    created_at timestamptz not null default current_timestamp,
+    foreign key (project_id, session_id) references agent_session(project_id, id),
+    foreign key (project_id, artifact_id) references artifact(project_id, id),
+    foreign key (session_id, first_event_sequence) references session_event(session_id, sequence),
+    foreign key (session_id, covered_event_sequence) references session_event(session_id, sequence)
+);
+
 create table command_receipt (
     caller_issuer text not null check (length(caller_issuer) between 1 and 2048),
     caller_subject text not null check (length(caller_subject) between 1 and 2048),

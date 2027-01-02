@@ -137,7 +137,7 @@ class AgentBootstrapIntegrationTest {
                 .containsEntry("port", "8081").containsEntry("exposedEndpoints", "health")
                 .containsEntry("runCount", 0).containsEntry("modelsDisabled", true);
         assertThat(restarted).isEqualTo(first);
-        assertThat(tableCount).isEqualTo(11);
+        assertThat(tableCount).isEqualTo(12);
         assertThat(migrationCount).isEqualTo(1);
         assertThat(sentinel).isEqualTo("untouched-fixture");
     }

@@ -61,6 +61,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
@@ -87,6 +88,42 @@ class SessionPersistenceIntegrationTest {
     private AgentSessions sessions;
     private Session session;
     private Profile profile;
+
+    @Test
+    void contextSnapshotProvenanceIsProjectScopedAndImmutable() {
+        // Arrange
+        sessions.submit(command(session, UUID.randomUUID(), "b".repeat(64)));
+        var snapshot = UUID.randomUUID();
+        var artifact = UUID.randomUUID();
+        var foreignArtifact = UUID.randomUUID();
+        var insertArtifact = "insert into artifact(project_id, id, sha256, size_bytes) values (?, ?, ?, 3)";
+        jdbc.update(insertArtifact, session.projectId(), artifact, abcDigest);
+        jdbc.update(insertArtifact, UUID.randomUUID(), foreignArtifact, abcDigest);
+        var insertSnapshot = """
+                insert into context_snapshot(id, project_id, session_id, first_event_sequence, covered_event_sequence,
+                    source_manifest, artifact_id, summarizer_profile_revision_id)
+                values (?, ?, ?, 1, ?, cast(? as jsonb), ?, ?)
+                """;
+        var manifest = "{\"sequences\":[1]}";
+
+        // Act
+        jdbc.update(insertSnapshot, snapshot, session.projectId(), session.id(), 1, manifest, artifact, profile.id());
+        var storedArtifact = jdbc.queryForObject("select artifact_id from context_snapshot where id = ?",
+                UUID.class, snapshot);
+        var missingEvent = catchThrowable(() -> jdbc.update(insertSnapshot, UUID.randomUUID(), session.projectId(),
+                session.id(), Long.MAX_VALUE, manifest, artifact, profile.id()));
+        var wrongProject = catchThrowable(() -> jdbc.update(insertSnapshot, UUID.randomUUID(), session.projectId(),
+                session.id(), 1, manifest, foreignArtifact, profile.id()));
+        var updateDenied = catchThrowable(() ->
+                jdbc.update("update context_snapshot set source_manifest = '{}' where id = ?", snapshot));
+
+        // Assert
+        assertThat(storedArtifact).isEqualTo(artifact);
+        assertThat(missingEvent).isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(wrongProject).isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(updateDenied).isInstanceOf(DataAccessException.class)
+                .hasRootCauseMessage("ERROR: permission denied for table context_snapshot");
+    }
 
     @BeforeEach
     void createDisposableOwnedDatabase() throws Exception {

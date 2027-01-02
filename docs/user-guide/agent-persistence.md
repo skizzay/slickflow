@@ -73,6 +73,12 @@ shadow their validation data.
 The bootstrap tests exercise the migration entry point and startup with separate
 roles; this is not a production provisioning recipe.
 
+Context snapshot metadata is append-only for the runtime role. PostgreSQL checks
+that both event range endpoints exist in the session, that the artifact belongs
+to the same project, and that the summarizer profile revision exists. The source
+manifest is a JSON object limited to 256 KiB in PostgreSQL text form. Compaction
+and reconstruction are pending.
+
 The artifact metadata table uses a project ID and opaque artifact UUID. The
 runtime can insert and read metadata, and the database validates the digest
 format and byte size. Immutable run workspace pins use same-project foreign keys.
